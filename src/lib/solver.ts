@@ -302,7 +302,7 @@ function buildStudentNotice(actions: RescueAction[]): string {
     return `• ${a.className} (${a.time}) – ${a.subject}: ${a.changeSummary}.`;
   });
 
-  return `📢 Class Update Notice\n${lines.join("\n")}\nPlease report accordingly.`;
+  return `📢 SCHEDORA — Class Update Notice\n${lines.join("\n")}\nPlease report accordingly.`;
 }
 
 export function applyRescheduleSuggestion(
@@ -325,7 +325,7 @@ export function applyRescheduleSuggestion(
   const target = timetable.find((r) => r.id === suggestion.entryId);
   const clashes = validateTimetable(updatedTimetable);
   const studentNotice = target
-    ? `📢 Class Update Notice\n• ${target.className} – ${target.subject} has been moved from ${target.time} (${target.room}) to ${suggestion.newTime} in ${suggestion.newRoom} with ${suggestion.faculty}.\nPlease report accordingly.`
+    ? `📢 SCHEDORA — Class Update Notice\n• ${target.className} – ${target.subject} has been moved from ${target.time} (${target.room}) to ${suggestion.newTime} in ${suggestion.newRoom} with ${suggestion.faculty}.\nPlease report accordingly.`
     : "";
 
   return { updatedTimetable, clashes, studentNotice };
