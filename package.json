@@ -1,12 +1,12 @@
 {
-  "name": "classrescue",
+  "name": "schedora",
   "version": "1.0.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "test": "node --experimental-strip-types src/lib/__tests__/solver.test.ts"
+    "test": "node --experimental-strip-types --test src/lib/__tests__/solver.test.ts"
   },
   "dependencies": {
     "lucide-react": "^0.469.0",

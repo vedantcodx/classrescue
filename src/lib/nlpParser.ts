@@ -100,8 +100,14 @@ export function parseTimeExpression(
 ): { slots: string[]; label: string } | null {
   const lower = message.toLowerCase();
 
-  // Explicit range like "10-12", "11 to 1", "11 - 12"
-  const rangeMatch = lower.match(/\b(\d{1,2})\s*(?:-|to)\s*(\d{1,2})\b/);
+  // Explicit range like "10-12", "11 to 1", "10:00 to 11:00", "10 am to 11 am", "between 10 and 11"
+  const rangeMatch =
+    lower.match(
+      /\b(\d{1,2})(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)?\s*(?:-|–|—|to)\s*(\d{1,2})(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)?\b/
+    ) ??
+    lower.match(
+      /\bbetween\s+(\d{1,2})(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)?\s+and\s+(\d{1,2})(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)?\b/
+    );
   if (rangeMatch) {
     const startH = normalizeCollegeHour(Number(rangeMatch[1]));
     const endH = normalizeCollegeHour(Number(rangeMatch[2]));

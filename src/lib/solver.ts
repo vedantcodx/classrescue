@@ -168,13 +168,28 @@ function isFacultyFreeInSlot(
   return Boolean(record && record.freeSlots.includes(slot));
 }
 
+function candidateTeachesSubject(candidate: FreeResource, subject: string): boolean {
+  if (!candidate.subjects || candidate.subjects.length === 0) return false;
+  const target = subject.toLowerCase().trim();
+  return candidate.subjects.some((s) => s.toLowerCase().trim() === target);
+}
+
 function findBestFacultyReplacement(
   entry: TimetableEntry,
   timetable: TimetableEntry[],
   freeResources: FreeResource[],
-  unavailabilities: UnavailabilityRecord[]
+  unavailabilities: UnavailabilityRecord[],
+  otherBranchEntries: TimetableEntry[] = []
 ): { name: string; reason: string } | null {
-  const candidates = freeResources.filter((r) => r.type === "faculty");
+  const rawCandidates = freeResources.filter((r) => r.type === "faculty");
+  // Prioritize faculty whose listed subjects match the affected class
+  const candidates = [...rawCandidates].sort((a, b) => {
+    const aMatch = candidateTeachesSubject(a, entry.subject) ? 1 : 0;
+    const bMatch = candidateTeachesSubject(b, entry.subject) ? 1 : 0;
+    return bMatch - aMatch;
+  });
+
+  const combinedSchedule = [...timetable, ...otherBranchEntries];
 
   for (const candidate of candidates) {
     if (candidate.name.toLowerCase() === entry.faculty.toLowerCase()) continue;
@@ -182,18 +197,24 @@ function findBestFacultyReplacement(
     if (isResourceMarkedUnavailable(candidate.name, "faculty", entry.time, unavailabilities)) {
       continue;
     }
-    if (isFacultyBusyInSlot(candidate.name, entry.time, timetable, entry.id)) {
+    if (isFacultyBusyInSlot(candidate.name, entry.time, combinedSchedule, entry.id)) {
       continue;
     }
 
-    // Double-check with full clash validator
-    const simulated = timetable.map((row) =>
+    // Double-check with full clash validator (including cross-branch schedules)
+    const simulated = combinedSchedule.map((row) =>
       row.id === entry.id ? { ...row, faculty: candidate.name } : row
     );
     if (validateTimetable(simulated).length === 0) {
+      const subjectMatch = candidateTeachesSubject(candidate, entry.subject);
+      const subjectNote = subjectMatch
+        ? ` and teaches ${entry.subject}`
+        : "";
+      const crossBranchNote =
+        otherBranchEntries.length > 0 ? " across all branches" : "";
       return {
         name: candidate.name,
-        reason: `${candidate.name} is free during ${entry.time} and has no other class in this slot.`,
+        reason: `${candidate.name} is free during ${entry.time}${subjectNote} with no clash${crossBranchNote}.`,
       };
     }
   }
@@ -205,10 +226,12 @@ function findBestRoomReplacement(
   entry: TimetableEntry,
   timetable: TimetableEntry[],
   freeResources: FreeResource[],
-  unavailabilities: UnavailabilityRecord[]
+  unavailabilities: UnavailabilityRecord[],
+  otherBranchEntries: TimetableEntry[] = []
 ): { name: string; reason: string } | null {
   // Lab sessions strictly require a lab; theory classes prefer classroom first, then lab
   const allowedTypes = entry.isLab ? (["lab"] as const) : (["classroom", "lab"] as const);
+  const combinedSchedule = [...timetable, ...otherBranchEntries];
 
   for (const targetType of allowedTypes) {
     const candidates = freeResources.filter((r) => r.type === targetType);
@@ -218,11 +241,11 @@ function findBestRoomReplacement(
       if (isResourceMarkedUnavailable(candidate.name, "room", entry.time, unavailabilities)) {
         continue;
       }
-      if (isRoomBusyInSlot(candidate.name, entry.time, timetable, entry.id)) {
+      if (isRoomBusyInSlot(candidate.name, entry.time, combinedSchedule, entry.id)) {
         continue;
       }
 
-      const simulated = timetable.map((row) =>
+      const simulated = combinedSchedule.map((row) =>
         row.id === entry.id ? { ...row, room: candidate.name } : row
       );
       if (validateTimetable(simulated).length === 0) {
@@ -302,7 +325,7 @@ function buildStudentNotice(actions: RescueAction[]): string {
     return `• ${a.className} (${a.time}) – ${a.subject}: ${a.changeSummary}.`;
   });
 
-  return `📢 Class Update Notice\n${lines.join("\n")}\nPlease report accordingly.`;
+  return `📢 SCHEDORA — Class Update Notice\n${lines.join("\n")}\nPlease report accordingly.`;
 }
 
 export function applyRescheduleSuggestion(
@@ -325,7 +348,7 @@ export function applyRescheduleSuggestion(
   const target = timetable.find((r) => r.id === suggestion.entryId);
   const clashes = validateTimetable(updatedTimetable);
   const studentNotice = target
-    ? `📢 Class Update Notice\n• ${target.className} – ${target.subject} has been moved from ${target.time} (${target.room}) to ${suggestion.newTime} in ${suggestion.newRoom} with ${suggestion.faculty}.\nPlease report accordingly.`
+    ? `📢 SCHEDORA — Class Update Notice\n• ${target.className} – ${target.subject} has been moved from ${target.time} (${target.room}) to ${suggestion.newTime} in ${suggestion.newRoom} with ${suggestion.faculty}.\nPlease report accordingly.`
     : "";
 
   return { updatedTimetable, clashes, studentNotice };
@@ -336,6 +359,7 @@ export function resolveDisruption(params: {
   currentTimetable: TimetableEntry[];
   freeResources: FreeResource[];
   unavailabilities: UnavailabilityRecord[];
+  otherBranchEntries?: TimetableEntry[];
   pendingResource?: { name: string; type: "faculty" | "room" } | null;
   preParsed?: ParsedDisruption | null;
   usedLlm?: boolean;
@@ -345,6 +369,7 @@ export function resolveDisruption(params: {
     currentTimetable,
     freeResources,
     unavailabilities,
+    otherBranchEntries = [],
     pendingResource,
     preParsed,
     usedLlm = false,
@@ -424,7 +449,8 @@ export function resolveDisruption(params: {
         entry,
         workingTimetable,
         freeResources,
-        nextUnavailabilities
+        nextUnavailabilities,
+        otherBranchEntries
       );
 
       if (replacement) {
@@ -483,7 +509,8 @@ export function resolveDisruption(params: {
         entry,
         workingTimetable,
         freeResources,
-        nextUnavailabilities
+        nextUnavailabilities,
+        otherBranchEntries
       );
 
       if (replacement) {

@@ -9,6 +9,7 @@ interface RescueRequestBody {
   currentTimetable: TimetableEntry[];
   freeResources?: FreeResource[];
   unavailabilities?: UnavailabilityRecord[];
+  otherBranchEntries?: TimetableEntry[];
   pendingResource?: { name: string; type: "faculty" | "room" } | null;
 }
 
@@ -38,6 +39,7 @@ export async function POST(request: NextRequest) {
       currentTimetable: body.currentTimetable,
       freeResources,
       unavailabilities,
+      otherBranchEntries: body.otherBranchEntries ?? [],
       pendingResource: body.pendingResource ?? null,
       preParsed: llmParsed,
       usedLlm: Boolean(llmParsed),
