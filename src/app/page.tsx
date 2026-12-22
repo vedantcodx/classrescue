@@ -5,28 +5,29 @@ import {
   AlertTriangle,
   ArrowRight,
   Building2,
-  CalendarDays,
-  Check,
   CheckCircle2,
-  ClipboardCopy,
-  Download,
-  Mic,
-  MicOff,
+  GitBranch,
+  GripVertical,
+  History,
+  LayoutGrid,
+  Moon,
   Pencil,
   Plus,
   RefreshCw,
   Save,
-  Send,
   ShieldCheck,
-  Sparkles,
+  Smartphone,
+  Sun,
+  Table2,
   Trash2,
-  Users,
-  Volume2,
   X,
   XCircle,
 } from "lucide-react";
+import { CausalFlowGraph } from "@/components/CausalFlowGraph";
+import { CommandDock } from "@/components/CommandDock";
 import { DataManagerModal } from "@/components/DataManagerModal";
 import { SchedoraLogo } from "@/components/SchedoraLogo";
+import { StudentPhonePreview } from "@/components/StudentPhonePreview";
 import {
   ALL_TIME_SLOTS,
   cloneInitialBranches,
@@ -48,27 +49,24 @@ interface HistoryItem {
   branchName: string;
   userMessage: string;
   timestamp: string;
+  solveMs: number;
   response: RescueResponse;
 }
 
 interface SpeechRecognitionAlternativeLike {
   transcript: string;
 }
-
 interface SpeechRecognitionResultLike {
   isFinal: boolean;
   0: SpeechRecognitionAlternativeLike;
 }
-
 interface SpeechRecognitionEventLike {
   resultIndex: number;
   results: ArrayLike<SpeechRecognitionResultLike>;
 }
-
 interface SpeechRecognitionErrorEventLike {
   error: string;
 }
-
 interface BrowserSpeechRecognition {
   lang: string;
   continuous: boolean;
@@ -88,6 +86,7 @@ declare global {
 }
 
 const STORAGE_KEY = "schedora_state_v2";
+const THEME_KEY = "schedora_theme";
 
 const QUICK_PROMPTS_BY_BRANCH: Record<string, string[]> = {
   cs: [
@@ -103,14 +102,30 @@ const QUICK_PROMPTS_BY_BRANCH: Record<string, string[]> = {
   ],
 };
 
-export default function SchedoraHomePage() {
-  const [hydrated, setHydrated] = useState(false);
+type StageView = "matrix" | "table" | "graph";
+type InspectorTab = "phone" | "log" | "audit";
 
+export default function SchedoraStudio() {
+  const [hydrated, setHydrated] = useState(false);
+  const [theme, setTheme] = useState<"dark" | "light">("dark");
+
+  // Stage & Inspector views
+  const [stageView, setStageView] = useState<StageView>("matrix");
+  const [inspectorTab, setInspectorTab] = useState<InspectorTab>("phone");
+  const [showDiffs, setShowDiffs] = useState(true);
+
+  // Hover spotlight (dim unrelated lectures when hovering a faculty/room)
+  const [spotlightToken, setSpotlightToken] = useState<string | null>(null);
+
+  // Drag-to-disrupt chip state
+  const [dragChipKind, setDragChipKind] = useState<"faculty" | "room" | null>(null);
+  const [dragOverId, setDragOverId] = useState<string | null>(null);
+
+  // Branch timetables + shared pool
   const [branches, setBranches] = useState<BranchTimetable[]>(() =>
     cloneInitialBranches()
   );
   const [activeBranchId, setActiveBranchId] = useState<string>("cs");
-
   const [freeResources, setFreeResources] = useState<FreeResource[]>(() =>
     cloneInitialResources()
   );
@@ -122,33 +137,46 @@ export default function SchedoraHomePage() {
     type: "faculty" | "room";
   } | null>(null);
 
+  // Command bar / solver state
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
+  const [solverStep, setSolverStep] = useState<string | null>(null);
+  const [lastSolveMs, setLastSolveMs] = useState<number | null>(null);
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [latestNotice, setLatestNotice] = useState("");
   const [copied, setCopied] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [usedLlmLast, setUsedLlmLast] = useState<boolean | null>(null);
 
+  // Data modal
   const [showDataModal, setShowDataModal] = useState(false);
   const [modalInitialTab, setModalInitialTab] = useState<
     "timetable" | "availability"
   >("timetable");
 
+  // Inline availability editor
   const [editingResourceName, setEditingResourceName] = useState<string | null>(
     null
   );
   const [editSubjectsText, setEditSubjectsText] = useState("");
   const [editFreeSlots, setEditFreeSlots] = useState<string[]>([]);
 
+  // Voice input
   const [isListening, setIsListening] = useState(false);
   const [voiceHint, setVoiceHint] = useState<string | null>(null);
   const [speechSupported, setSpeechSupported] = useState(true);
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
   const baseInputBeforeVoiceRef = useRef("");
 
+  // Hydrate persisted state & theme
   useEffect(() => {
     try {
+      const savedTheme = window.localStorage.getItem(THEME_KEY);
+      if (savedTheme === "light" || savedTheme === "dark") {
+        setTheme(savedTheme);
+        document.documentElement.setAttribute("data-theme", savedTheme);
+      }
+
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as {
@@ -179,7 +207,7 @@ export default function SchedoraHomePage() {
         }
       }
     } catch {
-      // Ignore storage errors safely
+      // Safe fallback
     }
 
     const supported =
@@ -193,6 +221,7 @@ export default function SchedoraHomePage() {
     };
   }, []);
 
+  // Save state
   useEffect(() => {
     if (!hydrated) return;
     try {
@@ -219,6 +248,17 @@ export default function SchedoraHomePage() {
     history,
     latestNotice,
   ]);
+
+  const toggleTheme = () => {
+    const next = theme === "dark" ? "light" : "dark";
+    setTheme(next);
+    document.documentElement.setAttribute("data-theme", next);
+    try {
+      window.localStorage.setItem(THEME_KEY, next);
+    } catch {
+      // Ignore
+    }
+  };
 
   const activeBranch = useMemo(
     () => branches.find((b) => b.id === activeBranchId) ?? branches[0],
@@ -248,7 +288,81 @@ export default function SchedoraHomePage() {
     [allCollegeEntries]
   );
 
-  const totalClassesCount = allCollegeEntries.length;
+  // Live 6-rule audit summary for the Audit Inspector tab
+  const auditChecks = useMemo(() => {
+    const facultyClashes = clashes.filter((c) => c.kind === "faculty");
+    const classClashes = clashes.filter((c) => c.kind === "class");
+    const roomClashes = clashes.filter((c) => c.kind === "room");
+    const labViolations = allCollegeEntries.filter((e) => {
+      if (!e.isLab) return false;
+      const roomMeta = freeResources.find(
+        (r) => r.type !== "faculty" && isSameRoom(r.name, e.room)
+      );
+      if (roomMeta) return roomMeta.type !== "lab";
+      return !/\blab\b/i.test(e.room);
+    });
+    const branchClashes = clashes.filter((c) => {
+      const involvedBranches = new Set(
+        c.entryIds.map(
+          (id) => branches.find((b) => b.entries.some((e) => e.id === id))?.id
+        )
+      );
+      return involvedBranches.size > 1;
+    });
+    const unfixableSlots = allCollegeEntries.filter((e) => e.status === "unfixable");
+
+    return [
+      {
+        label: "No teacher double-booked",
+        ok: facultyClashes.length === 0,
+        detail:
+          facultyClashes.length === 0
+            ? "Verified across all time slots."
+            : facultyClashes.map((c) => c.message).join("; "),
+      },
+      {
+        label: "No class/batch double-booked",
+        ok: classClashes.length === 0,
+        detail:
+          classClashes.length === 0
+            ? "Every batch attends at most 1 lecture per slot."
+            : classClashes.map((c) => c.message).join("; "),
+      },
+      {
+        label: "No room double-booked",
+        ok: roomClashes.length === 0,
+        detail:
+          roomClashes.length === 0
+            ? "No conflicting room or lab bookings."
+            : roomClashes.map((c) => c.message).join("; "),
+      },
+      {
+        label: "Cross-branch safety (CS / IT)",
+        ok: branchClashes.length === 0,
+        detail:
+          branchClashes.length === 0
+            ? `Shared pool verified across ${branches.length} branches.`
+            : `${branchClashes.length} cross-branch conflict(s) found.`,
+      },
+      {
+        label: "Lab sessions use compatible labs",
+        ok: labViolations.length === 0,
+        detail:
+          labViolations.length === 0
+            ? "No lab placed in an ordinary classroom."
+            : labViolations.map((e) => `${e.className} ${e.subject} in ${e.room}`).join(", "),
+      },
+      {
+        label: "No unresolved slot pending",
+        ok: unfixableSlots.length === 0,
+        detail:
+          unfixableSlots.length === 0
+            ? "All scheduled classes currently have valid assignments."
+            : `${unfixableSlots.map((e) => `${e.className} ${e.subject} (${e.time})`).join(", ")} awaiting action.`,
+      },
+    ];
+  }, [clashes, allCollegeEntries, freeResources, branches]);
+
   const updatedCount = useMemo(
     () =>
       timetable.filter(
@@ -264,7 +378,9 @@ export default function SchedoraHomePage() {
   };
 
   const handleCreateBranch = (name: string, shortCode: string) => {
-    const id = `${shortCode.toLowerCase().replace(/[^a-z0-9]/g, "")}-${Date.now().toString(36).slice(-4)}`;
+    const id = `${shortCode
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, "")}-${Date.now().toString(36).slice(-4)}`;
     const newBranch: BranchTimetable = {
       id,
       name,
@@ -291,7 +407,9 @@ export default function SchedoraHomePage() {
     setVoiceHint(null);
     setInput("");
     setUsedLlmLast(null);
+    setLastSolveMs(null);
     setEditingResourceName(null);
+    setSpotlightToken(null);
     try {
       window.localStorage.removeItem(STORAGE_KEY);
     } catch {
@@ -299,6 +417,7 @@ export default function SchedoraHomePage() {
     }
   };
 
+  // Inline shared availability editing
   const startEditingResource = (res: FreeResource) => {
     setEditingResourceName(res.name);
     setEditSubjectsText((res.subjects ?? []).join(", "));
@@ -340,13 +459,12 @@ export default function SchedoraHomePage() {
     }
   };
 
+  // Voice input
   const toggleVoiceInput = () => {
     if (isListening) {
       recognitionRef.current?.stop();
       setIsListening(false);
-      setVoiceHint(
-        "Voice captured — review the text above and click Fix Timetable."
-      );
+      setVoiceHint("Voice captured — review text and press Enter or Fix Timetable.");
       return;
     }
 
@@ -361,9 +479,7 @@ export default function SchedoraHomePage() {
     }
 
     setErrorMsg(null);
-    setVoiceHint(
-      'Listening… try saying "Patil sir is not available from 10 to 11"'
-    );
+    setVoiceHint('Listening… try "Patil sir is not available from 10 to 11"');
     baseInputBeforeVoiceRef.current = input.trim();
 
     const recognition = new SpeechRecognitionCtor();
@@ -372,45 +488,32 @@ export default function SchedoraHomePage() {
     recognition.interimResults = true;
 
     recognition.onresult = (event: SpeechRecognitionEventLike) => {
-      let interimTranscript = "";
-      let finalTranscript = "";
+      let interim = "";
+      let finalTxt = "";
       for (let i = event.resultIndex; i < event.results.length; i++) {
-        const result = event.results[i];
-        if (result.isFinal) {
-          finalTranscript += result[0].transcript;
-        } else {
-          interimTranscript += result[0].transcript;
-        }
+        const res = event.results[i];
+        if (res.isFinal) finalTxt += res[0].transcript;
+        else interim += res[0].transcript;
       }
-      const spoken = (finalTranscript || interimTranscript).trim();
+      const spoken = (finalTxt || interim).trim();
       const prefix = baseInputBeforeVoiceRef.current;
-      const merged = prefix ? `${prefix} ${spoken}` : spoken;
-      setInput(merged);
-      if (finalTranscript.trim()) {
-        setVoiceHint(
-          "Transcribed! Review or edit the text, then click Fix Timetable."
-        );
+      setInput(prefix ? `${prefix} ${spoken}` : spoken);
+      if (finalTxt.trim()) {
+        setVoiceHint("Transcribed! Review or edit, then click Fix Timetable.");
       }
     };
 
     recognition.onerror = (event: SpeechRecognitionErrorEventLike) => {
       setIsListening(false);
-      if (
-        event.error === "not-allowed" ||
-        event.error === "service-not-allowed"
-      ) {
-        setErrorMsg(
-          "Microphone access was blocked. Please allow microphone permission in your browser bar."
-        );
+      if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+        setErrorMsg("Microphone permission blocked in browser settings.");
       } else if (event.error !== "aborted") {
-        setErrorMsg(`Voice input stopped (${event.error}). Please try again.`);
+        setErrorMsg(`Voice input stopped (${event.error}). Try again.`);
       }
       setVoiceHint(null);
     };
 
-    recognition.onend = () => {
-      setIsListening(false);
-    };
+    recognition.onend = () => setIsListening(false);
 
     recognitionRef.current = recognition;
     try {
@@ -418,10 +521,11 @@ export default function SchedoraHomePage() {
       setIsListening(true);
     } catch {
       setIsListening(false);
-      setErrorMsg("Could not start microphone. Please try again.");
+      setErrorMsg("Could not start microphone.");
     }
   };
 
+  // Run solver with crisp step-by-step visual ticker
   const submitMessage = async (textToSend?: string) => {
     const message = (textToSend ?? input).trim();
     if (!message || loading || !activeBranch) return;
@@ -435,6 +539,17 @@ export default function SchedoraHomePage() {
     setErrorMsg(null);
     setVoiceHint(null);
     if (!textToSend) setInput("");
+
+    const startedAt = performance.now();
+    setSolverStep("Parsing disruption command…");
+    const t1 = setTimeout(
+      () => setSolverStep(`Scanning ${branches.map((b) => b.shortCode).join(" & ")} shared pool…`),
+      150
+    );
+    const t2 = setTimeout(
+      () => setSolverStep("Verifying clashes & lab constraints…"),
+      310
+    );
 
     try {
       const res = await fetch("/api/rescue", {
@@ -455,34 +570,65 @@ export default function SchedoraHomePage() {
       }
 
       const data = (await res.json()) as RescueResponse;
-      updateBranchEntries(activeBranch.id, data.updatedTimetable);
-      setUnavailabilities(data.unavailabilities);
-      setPendingResource(data.pendingResource ?? null);
-      setUsedLlmLast(Boolean(data.usedLlm));
-      if (data.studentNotice) {
-        setLatestNotice(data.studentNotice);
-      }
+      const elapsed = Math.max(1, Math.round(performance.now() - startedAt));
 
-      setHistory((prev) => [
-        {
-          id: `${Date.now()}-${prev.length}`,
-          branchName: activeBranch.shortCode,
-          userMessage: message,
-          timestamp: new Date().toLocaleTimeString([], {
-            hour: "2-digit",
-            minute: "2-digit",
-          }),
-          response: data,
-        },
-        ...prev,
-      ]);
+      setTimetableAndCommit(activeBranch.id, data, message, elapsed);
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : "Something went wrong."
-      );
+      setErrorMsg(err instanceof Error ? err.message : "Something went wrong.");
     } finally {
+      clearTimeout(t1);
+      clearTimeout(t2);
+      setSolverStep(null);
       setLoading(false);
     }
+  };
+
+  const setTimetableAndCommit = (
+    branchId: string,
+    data: RescueResponse,
+    message: string,
+    elapsed: number
+  ) => {
+    updateBranchEntries(branchId, data.updatedTimetable);
+    setUnavailabilities(data.unavailabilities);
+    setPendingResource(data.pendingResource ?? null);
+    setUsedLlmLast(Boolean(data.usedLlm));
+    setLastSolveMs(elapsed);
+    if (data.studentNotice) {
+      setLatestNotice(data.studentNotice);
+      setInspectorTab("phone");
+    } else {
+      setInspectorTab("log");
+    }
+
+    const branchObj = branches.find((b) => b.id === branchId);
+    setHistory((prev) => [
+      {
+        id: `${Date.now()}-${prev.length}`,
+        branchName: branchObj?.shortCode ?? branchId.toUpperCase(),
+        userMessage: message,
+        timestamp: new Date().toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+        }),
+        solveMs: elapsed,
+        response: data,
+      },
+      ...prev,
+    ]);
+  };
+
+  // Drag-to-disrupt handler: drop a chip straight onto any class card!
+  const handleDropOnCard = (entry: TimetableEntry) => {
+    setDragOverId(null);
+    if (!dragChipKind) return;
+    const range = entry.time.replace("-", " to ");
+    const msg =
+      dragChipKind === "faculty"
+        ? `${entry.faculty} is not available from ${range}`
+        : `${entry.room} is down from ${range}`;
+    setDragChipKind(null);
+    submitMessage(msg);
   };
 
   const handleApplyReschedule = (suggestion: RescheduleSuggestion) => {
@@ -492,7 +638,10 @@ export default function SchedoraHomePage() {
       suggestion
     );
     updateBranchEntries(activeBranch.id, updatedTimetable);
-    if (studentNotice) setLatestNotice(studentNotice);
+    if (studentNotice) {
+      setLatestNotice(studentNotice);
+      setInspectorTab("phone");
+    }
   };
 
   const handleCopyNotice = async () => {
@@ -527,9 +676,9 @@ export default function SchedoraHomePage() {
     );
     if (markedOut) {
       return {
-        label: "Out",
+        label: "OUT",
         title: "Marked unavailable",
-        cls: "bg-rose-500/15 text-rose-300 border-rose-400/35",
+        cls: "bg-[var(--bad-soft)] text-[var(--bad)] border-[var(--bad-border)]",
       };
     }
 
@@ -545,22 +694,22 @@ export default function SchedoraHomePage() {
       return {
         label: busyBranch.shortCode,
         title: `Assigned in ${busyBranch.name}`,
-        cls: "bg-indigo-500/20 text-indigo-200 border-indigo-400/35",
+        cls: "bg-[var(--info-soft)] text-[var(--info)] border-[var(--info-border)]",
       };
     }
 
     if (res.freeSlots.includes(slot)) {
       return {
-        label: "Free",
+        label: "FREE",
         title: "Free across all branches",
-        cls: "bg-emerald-500/15 text-emerald-300 border-emerald-400/35 shadow-[0_0_12px_-5px_rgba(52,211,153,0.65)]",
+        cls: "bg-[var(--ok-soft)] text-[var(--ok)] border-[var(--ok-border)]",
       };
     }
 
     return {
       label: "—",
       title: "Not listed as free",
-      cls: "bg-slate-900/70 text-slate-600 border-slate-800",
+      cls: "bg-transparent text-[var(--fg-muted)] border-[var(--border)]",
     };
   };
 
@@ -568,59 +717,27 @@ export default function SchedoraHomePage() {
     QUICK_PROMPTS_BY_BRANCH[activeBranch?.id ?? "cs"] ??
     QUICK_PROMPTS_BY_BRANCH.cs;
 
+  const isHighlighted = (row: TimetableEntry) => {
+    if (!spotlightToken) return true;
+    return (
+      row.faculty.toLowerCase() === spotlightToken.toLowerCase() ||
+      isSameRoom(row.room, spotlightToken)
+    );
+  };
+
   return (
-    <div className="min-h-screen flex flex-col text-slate-100">
-      {/* Top Navbar */}
-      <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-[#070b18]/80 backdrop-blur-xl">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-[68px] flex items-center justify-between gap-3">
-          <SchedoraLogo size={40} subtitle="Smart College Timetable Recovery" />
+    <div className="min-h-screen flex flex-col pb-28">
+      {/* Slim Mission-Control Top Bar */}
+      <header className="studio-topbar sticky top-0 z-30">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-4 min-w-0">
+            <SchedoraLogo size={32} subtitle="Autonomous Studio" />
 
-          <div className="flex items-center gap-2">
-            {clashes.length === 0 ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 border border-emerald-400/35 px-3 py-1.5 text-xs font-semibold text-emerald-300 shadow-[0_0_20px_-6px_rgba(52,211,153,0.55)]">
-                <ShieldCheck className="h-3.5 w-3.5" />
-                <span className="hidden md:inline">0 Cross-Branch Clashes</span>
-                <span className="md:hidden">Valid</span>
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-500/15 border border-rose-400/40 px-3 py-1.5 text-xs font-semibold text-rose-300 shadow-[0_0_20px_-6px_rgba(244,63,94,0.55)]">
-                <AlertTriangle className="h-3.5 w-3.5" />
-                {clashes.length} Clash{clashes.length > 1 ? "es" : ""}
-              </span>
-            )}
+            {/* Divider */}
+            <span className="hidden lg:block h-5 w-px bg-[var(--border-strong)]" />
 
-            <button
-              type="button"
-              onClick={handleReset}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-900/75 hover:bg-slate-800 hover:border-slate-600 px-3 py-1.5 text-xs font-semibold text-slate-200 transition"
-              title="Reset back to AIgnite 2026 demo sample data"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Reset Demo</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setModalInitialTab("timetable");
-                setShowDataModal(true);
-              }}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-600 via-violet-600 to-cyan-600 hover:from-indigo-500 hover:via-violet-500 hover:to-cyan-500 px-3.5 py-1.5 text-xs font-bold text-white transition shadow-[0_0_22px_-6px_rgba(99,102,241,0.75)] hover:shadow-[0_0_28px_-4px_rgba(34,211,238,0.65)]"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>Add New Timetable</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Branch Classification Strip */}
-        <div className="border-t border-slate-800/70 bg-[#0a1020]/70">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 overflow-x-auto">
-              <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-slate-400 mr-1.5 shrink-0">
-                <Building2 className="h-3.5 w-3.5 text-indigo-400" />
-                Branches:
-              </span>
+            {/* Live Branch Switcher Pills */}
+            <div className="hidden lg:flex items-center gap-1">
               {branches.map((branch) => {
                 const isActive = branch.id === activeBranch?.id;
                 return (
@@ -630,328 +747,582 @@ export default function SchedoraHomePage() {
                     onClick={() => {
                       setActiveBranchId(branch.id);
                       setPendingResource(null);
+                      setSpotlightToken(null);
                     }}
-                    className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-all ${
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition whitespace-nowrap ${
                       isActive
-                        ? "bg-indigo-500/20 border-indigo-400/55 text-white shadow-[0_0_18px_-6px_rgba(99,102,241,0.75)]"
-                        : "bg-transparent border-transparent text-slate-400 hover:bg-slate-800/60 hover:text-slate-100"
+                        ? "bg-[var(--surface-elevated)] border-[var(--border-strong)] text-[var(--fg)] shadow-sm"
+                        : "bg-transparent border-transparent text-[var(--fg-muted)] hover:text-[var(--fg)] hover:bg-[var(--surface-hover)]"
                     }`}
                   >
-                    <span>{branch.name}</span>
+                    <span>{branch.shortCode}</span>
                     {branch.isDemo && (
-                      <span className="rounded bg-emerald-500/15 border border-emerald-400/35 px-1.5 py-0.5 text-[9px] font-bold uppercase text-emerald-300">
-                        Demo Data
-                      </span>
+                      <span className="h-1.5 w-1.5 rounded-full bg-[var(--ok)]" title="Demo benchmark" />
                     )}
-                    <span
-                      className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
-                        isActive
-                          ? "bg-indigo-400/25 text-indigo-100"
-                          : "bg-slate-800 text-slate-400"
-                      }`}
-                    >
+                    <span className="font-mono text-[10px] opacity-65">
                       {branch.entries.length}
                     </span>
                   </button>
                 );
               })}
             </div>
+          </div>
+
+          {/* Right Telemetry & Actions */}
+          <div className="flex items-center gap-2 shrink-0">
+            {/* Live Telemetry Pill */}
+            <div
+              className={`hidden sm:inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-[10.5px] font-semibold ${
+                clashes.length === 0
+                  ? "bg-[var(--ok-soft)] border-[var(--ok-border)] text-[var(--ok)]"
+                  : "bg-[var(--bad-soft)] border-[var(--bad-border)] text-[var(--bad)]"
+              }`}
+            >
+              {clashes.length === 0 ? (
+                <ShieldCheck className="h-3 w-3" />
+              ) : (
+                <AlertTriangle className="h-3 w-3" />
+              )}
+              <span>
+                {clashes.length === 0
+                  ? `0 clashes${lastSolveMs ? ` · ${lastSolveMs}ms` : ""}`
+                  : `${clashes.length} clash${clashes.length > 1 ? "es" : ""}`}
+              </span>
+            </div>
+
+            {/* Dual Theme Toggle: Matte Dark ↔ Swiss Editorial Light */}
+            <button
+              type="button"
+              onClick={toggleTheme}
+              title={
+                theme === "dark"
+                  ? "Switch to Swiss Editorial Light mode"
+                  : "Switch to Matte Obsidian Dark mode"
+              }
+              aria-label="Toggle theme"
+              className="h-8 w-8 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-elevated)] text-[var(--fg-secondary)] hover:text-[var(--fg)] flex items-center justify-center transition"
+            >
+              {theme === "dark" ? (
+                <Sun className="h-3.5 w-3.5" />
+              ) : (
+                <Moon className="h-3.5 w-3.5" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleReset}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] px-2.5 py-1.5 text-xs font-semibold text-[var(--fg)] transition"
+            >
+              <RefreshCw className="h-3 w-3" />
+              <span className="hidden md:inline">Reset Demo</span>
+            </button>
 
             <button
               type="button"
               onClick={() => {
-                setModalInitialTab("availability");
+                setModalInitialTab("timetable");
                 setShowDataModal(true);
               }}
-              className="text-[11px] font-semibold text-cyan-300 hover:text-cyan-200 inline-flex items-center gap-1 shrink-0 transition"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--fg)] text-[var(--bg)] hover:opacity-90 px-3 py-1.5 text-xs font-bold transition"
             >
-              <Users className="h-3.5 w-3.5" />
-              Shared Availability ({freeResources.length})
+              <Plus className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Add New Timetable</span>
+              <span className="sm:hidden">Add</span>
             </button>
           </div>
         </div>
+
+        {/* Mobile/Tablet Branch Strip */}
+        <div className="lg:hidden border-t border-[var(--border)] px-4 py-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          <Building2 className="h-3.5 w-3.5 text-[var(--fg-muted)] shrink-0" />
+          {branches.map((branch) => {
+            const isActive = branch.id === activeBranch?.id;
+            return (
+              <button
+                key={branch.id}
+                type="button"
+                onClick={() => {
+                  setActiveBranchId(branch.id);
+                  setPendingResource(null);
+                  setSpotlightToken(null);
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap transition ${
+                  isActive
+                    ? "bg-[var(--fg)] text-[var(--bg)] border-[var(--fg)]"
+                    : "border-transparent text-[var(--fg-secondary)]"
+                }`}
+              >
+                {branch.name}
+                {branch.isDemo && <span className="h-1.5 w-1.5 rounded-full bg-[var(--ok)]" />}
+              </button>
+            );
+          })}
+        </div>
       </header>
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
-        {/* KPI Strip */}
-        <section className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-          <div className="kpi-card rounded-2xl p-4">
-            <div className="flex items-center justify-between text-slate-400">
-              <span className="text-xs font-medium">All Branches Classes</span>
-              <CalendarDays className="h-4 w-4 text-indigo-400" />
-            </div>
-            <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-2xl font-extrabold text-white tracking-tight">
-                {totalClassesCount}
+      {/* Main Studio Workspace */}
+      <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-5 space-y-5">
+        {/* Compact Status & Drag-to-Disrupt Ribbon */}
+        <section className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[var(--fg)]">
+              {activeBranch?.name}
+            </h1>
+            <span className="font-mono text-xs text-[var(--fg-muted)]">
+              {timetable.length} lectures · {updatedCount} rescued ·{" "}
+              {usedLlmLast ? "LLM + Solver" : "Deterministic Solver"}
+            </span>
+            {activeBranch?.isDemo && (
+              <span className="rounded-full bg-[var(--ok-soft)] border border-[var(--ok-border)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--ok)]">
+                AIgnite PDF Demo
               </span>
-              <span className="text-[11px] font-medium text-slate-400">
-                across {branches.length} branches
-              </span>
-            </div>
+            )}
           </div>
 
-          <div className="kpi-card rounded-2xl p-4">
-            <div className="flex items-center justify-between text-slate-400">
-              <span className="text-xs font-medium">
-                {activeBranch?.shortCode} Updated
-              </span>
-              <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-            </div>
-            <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-2xl font-extrabold text-emerald-300 tracking-tight">
-                {updatedCount}
-              </span>
-              <span className="text-[11px] font-medium text-slate-400">
-                clash-free
-              </span>
-            </div>
-          </div>
-
-          <div className="kpi-card rounded-2xl p-4">
-            <div className="flex items-center justify-between text-slate-400">
-              <span className="text-xs font-medium">Shared Resource Pool</span>
-              <Users className="h-4 w-4 text-cyan-400" />
-            </div>
-            <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-2xl font-extrabold text-white tracking-tight">
-                {freeResources.length}
-              </span>
-              <span className="text-[11px] font-medium text-slate-400">
-                teachers &amp; rooms
-              </span>
-            </div>
-          </div>
-
-          <div className="kpi-card rounded-2xl p-4">
-            <div className="flex items-center justify-between text-slate-400">
-              <span className="text-xs font-medium">Parser Engine</span>
-              <Sparkles className="h-4 w-4 text-amber-300" />
-            </div>
-            <div className="mt-2">
-              <span className="text-sm font-bold text-indigo-100">
-                {usedLlmLast ? "LLM + Solver" : "Smart NLP + Solver"}
-              </span>
-            </div>
-            <div className="text-[10px] text-slate-400 mt-0.5">
-              Subject &amp; cross-branch verified
-            </div>
+          {/* Interactive Draggable Disruption Chips */}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="hidden md:inline font-mono text-[10px] uppercase tracking-wider text-[var(--fg-muted)]">
+              Drag onto a class →
+            </span>
+            <button
+              type="button"
+              draggable
+              onDragStart={() => setDragChipKind("faculty")}
+              onDragEnd={() => {
+                setDragChipKind(null);
+                setDragOverId(null);
+              }}
+              className="cursor-grab active:cursor-grabbing inline-flex items-center gap-1 rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--accent)] hover:opacity-90 transition"
+              title="Drag onto any lecture card to mark that teacher unavailable"
+            >
+              <GripVertical className="h-3 w-3 opacity-70" />
+              Faculty Leave
+            </button>
+            <button
+              type="button"
+              draggable
+              onDragStart={() => setDragChipKind("room")}
+              onDragEnd={() => {
+                setDragChipKind(null);
+                setDragOverId(null);
+              }}
+              className="cursor-grab active:cursor-grabbing inline-flex items-center gap-1 rounded-full border border-[var(--bad-border)] bg-[var(--bad-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--bad)] hover:opacity-90 transition"
+              title="Drag onto any lecture card to mark that room/lab down"
+            >
+              <GripVertical className="h-3 w-3 opacity-70" />
+              Room / Lab Down
+            </button>
           </div>
         </section>
 
-        {/* Main 2-Column Workspace */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Left Column: GLOWING Live Timetable + Shared Editable Availability Matrix */}
-          <section className="lg:col-span-7 space-y-6">
-            {/* GLOWING Active Branch Timetable */}
-            <div className="timetable-glow rounded-2xl bg-[#0c1326]/90 backdrop-blur-xl overflow-hidden">
-              {/* Top luminous accent line */}
-              <div className="h-[2px] w-full bg-gradient-to-r from-transparent via-indigo-400 to-cyan-400 opacity-90" />
+        {/* Active Unavailability Banner */}
+        {unavailabilities.length > 0 && (
+          <div className="studio-enter flex flex-wrap items-center gap-2 rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] px-4 py-2 text-xs">
+            <AlertTriangle className="h-3.5 w-3.5 text-[var(--accent)] shrink-0" />
+            <span className="font-semibold text-[var(--accent)]">Active Outages:</span>
+            {unavailabilities.map((u, i) => (
+              <span
+                key={i}
+                className="rounded-md bg-[var(--surface)] border border-[var(--accent-border)] px-2 py-0.5 font-mono text-[10.5px] font-semibold text-[var(--fg)]"
+              >
+                {u.resourceName} [{u.slots.join(", ")}]
+              </span>
+            ))}
+          </div>
+        )}
 
-              <div className="px-5 py-4 border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-3 bg-gradient-to-r from-indigo-950/50 via-slate-900/60 to-cyan-950/30">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="inline-block h-2 w-2 rounded-full bg-cyan-400 shadow-[0_0_10px_#22d3ee]" />
-                    <h2 className="text-sm font-bold text-white tracking-wide">
-                      {activeBranch?.name} Timetable
-                    </h2>
-                    <span className="rounded-md bg-indigo-500/20 border border-indigo-400/40 px-1.5 py-0.5 text-[10px] font-bold text-indigo-200">
-                      {activeBranch?.shortCode}
-                    </span>
-                    {activeBranch?.isDemo && (
-                      <span className="rounded-md bg-emerald-500/15 border border-emerald-400/35 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
-                        PDF Benchmark
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-xs text-slate-400 mt-0.5">
-                    {activeBranch?.description ||
-                      "Updates automatically with highlighted before/after diffs"}
-                  </p>
+        {/* 2-Column Hero Stage + Right Inspector */}
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+          {/* CENTER HERO STAGE (Matrix | Table | Causal Flow Graph) */}
+          <section className="xl:col-span-8 space-y-5 min-w-0">
+            <div className="studio-card rounded-2xl overflow-hidden">
+              {/* Stage Toolbar */}
+              <div className="px-4 sm:px-5 py-3 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-3 bg-[var(--surface-elevated)]">
+                {/* View Mode Switcher */}
+                <div className="inline-flex rounded-lg border border-[var(--border-strong)] bg-[var(--bg-subtle)] p-0.5 text-xs font-semibold">
+                  {(
+                    [
+                      { id: "matrix", label: "Spatial Matrix", icon: LayoutGrid },
+                      { id: "table", label: "Table", icon: Table2 },
+                      { id: "graph", label: "Causal Graph", icon: GitBranch },
+                    ] as const
+                  ).map((item) => {
+                    const Icon = item.icon;
+                    const active = stageView === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setStageView(item.id)}
+                        className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 transition ${
+                          active
+                            ? "bg-[var(--surface)] text-[var(--fg)] shadow-sm"
+                            : "text-[var(--fg-muted)] hover:text-[var(--fg)]"
+                        }`}
+                      >
+                        <Icon className="h-3.5 w-3.5" />
+                        <span className="hidden sm:inline">{item.label}</span>
+                      </button>
+                    );
+                  })}
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setModalInitialTab("timetable");
-                    setShowDataModal(true);
-                  }}
-                  className="inline-flex items-center gap-1 rounded-lg border border-indigo-400/35 bg-indigo-500/15 hover:bg-indigo-500/25 hover:border-indigo-300/60 px-2.5 py-1.5 text-[11px] font-semibold text-indigo-200 transition"
-                >
-                  <Plus className="h-3 w-3" />
-                  Add / Edit Classes
-                </button>
+                {/* Right Controls */}
+                <div className="flex items-center gap-2">
+                  {stageView !== "graph" && (
+                    <button
+                      type="button"
+                      onClick={() => setShowDiffs((v) => !v)}
+                      className={`rounded-lg border px-2.5 py-1 font-mono text-[10.5px] font-semibold transition ${
+                        showDiffs
+                          ? "border-[var(--ok-border)] bg-[var(--ok-soft)] text-[var(--ok)]"
+                          : "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--fg-muted)]"
+                      }`}
+                    >
+                      Diff: {showDiffs ? "ON" : "OFF"}
+                    </button>
+                  )}
+                  {spotlightToken && (
+                    <button
+                      type="button"
+                      onClick={() => setSpotlightToken(null)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] px-2 py-1 text-[10.5px] font-semibold text-[var(--fg)]"
+                    >
+                      Spotlight: {spotlightToken}
+                      <X className="h-3 w-3" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setModalInitialTab("timetable");
+                      setShowDataModal(true);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] hover:bg-[var(--surface-hover)] px-2.5 py-1 text-[11px] font-semibold text-[var(--fg)] transition"
+                  >
+                    <Plus className="h-3 w-3" />
+                    Edit
+                  </button>
+                </div>
               </div>
 
-              {unavailabilities.length > 0 && (
-                <div className="px-5 py-2.5 bg-amber-500/10 border-b border-amber-400/25 flex flex-wrap gap-1.5 items-center">
-                  <span className="text-[10px] font-bold uppercase text-amber-300 mr-1">
-                    Active Outages:
-                  </span>
-                  {unavailabilities.map((u, idx) => (
-                    <span
-                      key={idx}
-                      className="inline-flex items-center rounded-full bg-amber-950/60 border border-amber-400/35 px-2.5 py-0.5 text-[10px] font-semibold text-amber-200"
-                    >
-                      {u.resourceName} ({u.slots.join(", ")})
-                    </span>
-                  ))}
+              {/* STAGE CONTENT */}
+              {stageView === "matrix" && (
+                <div className="p-4 sm:p-5">
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    {ALL_TIME_SLOTS.map((slot, sIdx) => {
+                      const slotEntries = timetable.filter((r) => r.time === slot);
+                      const isLiveSlot = sIdx === 1; // Subtle visual "CURRENT" indicator
+                      return (
+                        <div
+                          key={slot}
+                          className="flex flex-col rounded-xl border border-[var(--border)] bg-[var(--bg-subtle)]/75 overflow-hidden"
+                        >
+                          {/* Slot Header */}
+                          <div className="px-3.5 py-2.5 border-b border-[var(--border)] flex items-center justify-between bg-[var(--surface-elevated)]">
+                            <span className="font-mono text-xs font-bold text-[var(--fg)]">
+                              {slot}
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              {isLiveSlot && (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-soft)] border border-[var(--accent-border)] px-1.5 py-0.5 font-mono text-[9px] font-bold text-[var(--accent)]">
+                                  <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />
+                                  PEAK
+                                </span>
+                              )}
+                              <span className="font-mono text-[10px] text-[var(--fg-muted)]">
+                                {slotEntries.length} class{slotEntries.length === 1 ? "" : "es"}
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* Lecture Cards */}
+                          <div className="p-3 space-y-2.5 flex-1">
+                            {slotEntries.length === 0 ? (
+                              <div className="h-24 rounded-lg border border-dashed border-[var(--border-strong)] flex items-center justify-center text-[11px] text-[var(--fg-muted)]">
+                                Free period
+                              </div>
+                            ) : (
+                              slotEntries.map((row) => {
+                                const isUpdated =
+                                  row.status === "updated" ||
+                                  row.status === "rescheduled";
+                                const isUnfixable = row.status === "unfixable";
+                                const active = isHighlighted(row);
+                                const isDragOver = dragOverId === row.id;
+
+                                return (
+                                  <div
+                                    key={row.id}
+                                    onDragOver={(e) => {
+                                      if (!dragChipKind) return;
+                                      e.preventDefault();
+                                      setDragOverId(row.id);
+                                    }}
+                                    onDragLeave={() =>
+                                      setDragOverId((prev) =>
+                                        prev === row.id ? null : prev
+                                      )
+                                    }
+                                    onDrop={() => handleDropOnCard(row)}
+                                    title={row.changeNote || "Hover faculty/room to spotlight"}
+                                    className={`studio-enter relative rounded-xl border p-3.5 transition-all duration-200 ${
+                                      isDragOver
+                                        ? "drop-target-active"
+                                        : isUpdated
+                                        ? "border-[var(--ok-border)] bg-[var(--ok-soft)]"
+                                        : isUnfixable
+                                        ? "border-[var(--bad-border)] bg-[var(--bad-soft)]"
+                                        : "border-[var(--border-strong)] bg-[var(--surface)] hover:border-[var(--fg-muted)]"
+                                    } ${!active ? "opacity-30" : "opacity-100"}`}
+                                  >
+                                    {/* Status Dot & Class */}
+                                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                                      <span className="font-mono text-[10.5px] font-bold text-[var(--fg-secondary)] uppercase tracking-wider">
+                                        {row.className}
+                                      </span>
+                                      <div className="flex items-center gap-1">
+                                        {row.isLab && (
+                                          <span className="rounded bg-[var(--info-soft)] border border-[var(--info-border)] px-1.5 py-0.5 font-mono text-[9px] font-bold text-[var(--info)]">
+                                            LAB
+                                          </span>
+                                        )}
+                                        {isUpdated && (
+                                          <span className="rounded bg-[var(--ok-soft)] border border-[var(--ok-border)] px-1.5 py-0.5 font-mono text-[9px] font-bold text-[var(--ok)]">
+                                            {row.status === "rescheduled" ? "MOVED" : "FIXED"}
+                                          </span>
+                                        )}
+                                        {isUnfixable && (
+                                          <span className="rounded bg-[var(--bad-soft)] border border-[var(--bad-border)] px-1.5 py-0.5 font-mono text-[9px] font-bold text-[var(--bad)]">
+                                            HOLD
+                                          </span>
+                                        )}
+                                      </div>
+                                    </div>
+
+                                    {/* Subject */}
+                                    <div className="text-[15px] font-bold text-[var(--fg)] leading-tight mb-2.5">
+                                      {row.subject}
+                                    </div>
+
+                                    {/* Faculty & Room clickable Spotlight pills */}
+                                    <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                                      <button
+                                        type="button"
+                                        onMouseEnter={() => setSpotlightToken(row.faculty)}
+                                        onMouseLeave={() => setSpotlightToken(null)}
+                                        onClick={() =>
+                                          setSpotlightToken((prev) =>
+                                            prev === row.faculty ? null : row.faculty
+                                          )
+                                        }
+                                        className="rounded-md border border-[var(--border)] bg-[var(--surface-elevated)] hover:border-[var(--fg-muted)] px-2 py-0.5 font-medium text-[var(--fg)] transition"
+                                      >
+                                        {showDiffs &&
+                                        row.originalFaculty &&
+                                        row.originalFaculty !== row.faculty ? (
+                                          <span>
+                                            <span className="line-through text-[var(--fg-muted)] mr-1">
+                                              {row.originalFaculty}
+                                            </span>
+                                            <span className="text-[var(--ok)] font-bold">
+                                              {row.faculty}
+                                            </span>
+                                          </span>
+                                        ) : (
+                                          row.faculty
+                                        )}
+                                      </button>
+
+                                      <button
+                                        type="button"
+                                        onMouseEnter={() => setSpotlightToken(row.room)}
+                                        onMouseLeave={() => setSpotlightToken(null)}
+                                        onClick={() =>
+                                          setSpotlightToken((prev) =>
+                                            prev === row.room ? null : row.room
+                                          )
+                                        }
+                                        className="rounded-md border border-[var(--border)] bg-[var(--surface-elevated)] hover:border-[var(--fg-muted)] px-2 py-0.5 font-mono text-[10.5px] font-medium text-[var(--fg-secondary)] transition"
+                                      >
+                                        {showDiffs &&
+                                        row.originalRoom &&
+                                        row.originalRoom !== row.room ? (
+                                          <span>
+                                            <span className="line-through opacity-60 mr-1">
+                                              {row.originalRoom}
+                                            </span>
+                                            <span className="text-[var(--ok)] font-bold">
+                                              {row.room}
+                                            </span>
+                                          </span>
+                                        ) : (
+                                          row.room
+                                        )}
+                                      </button>
+                                    </div>
+
+                                    {showDiffs && row.originalTime && row.originalTime !== row.time && (
+                                      <div className="mt-2 pt-1.5 border-t border-[var(--ok-border)] font-mono text-[10px] text-[var(--ok)]">
+                                        Moved from {row.originalTime} → {row.time}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
 
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm text-left">
-                  <thead className="bg-slate-900/75 text-slate-400 text-[11px] uppercase tracking-wider border-b border-slate-800/80">
-                    <tr>
-                      <th className="px-4 py-3 font-semibold">Time</th>
-                      <th className="px-4 py-3 font-semibold">Class</th>
-                      <th className="px-4 py-3 font-semibold">Subject</th>
-                      <th className="px-4 py-3 font-semibold">Faculty</th>
-                      <th className="px-4 py-3 font-semibold">Room</th>
-                      <th className="px-4 py-3 font-semibold">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-800/70">
-                    {timetable.length === 0 ? (
+              {stageView === "table" && (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm text-left">
+                    <thead className="bg-[var(--bg-subtle)] text-[var(--fg-muted)] font-mono text-[10.5px] uppercase tracking-wider border-b border-[var(--border)]">
                       <tr>
-                        <td
-                          colSpan={6}
-                          className="px-4 py-10 text-center text-xs text-slate-500"
-                        >
-                          No classes added to {activeBranch?.name} yet. Click{" "}
-                          <strong className="text-indigo-300">Add / Edit Classes</strong> to build this timetable.
-                        </td>
+                        <th className="px-4 py-3 font-semibold">Time</th>
+                        <th className="px-4 py-3 font-semibold">Class</th>
+                        <th className="px-4 py-3 font-semibold">Subject</th>
+                        <th className="px-4 py-3 font-semibold">Faculty</th>
+                        <th className="px-4 py-3 font-semibold">Room</th>
+                        <th className="px-4 py-3 font-semibold">Status</th>
                       </tr>
-                    ) : (
-                      timetable.map((row) => {
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border)]">
+                      {timetable.map((row) => {
                         const isUpdated =
                           row.status === "updated" || row.status === "rescheduled";
                         const isUnfixable = row.status === "unfixable";
-                        const rowCls = isUpdated
-                          ? "row-updated-glow hover:brightness-110"
-                          : isUnfixable
-                          ? "row-unfixable-glow hover:brightness-110"
-                          : "hover:bg-indigo-500/[0.08]";
-
                         return (
                           <tr
                             key={row.id}
-                            title={row.changeNote || "Unchanged"}
-                            className={`${rowCls} transition-all duration-200`}
+                            className={`transition-colors ${
+                              isUpdated
+                                ? "bg-[var(--ok-soft)]"
+                                : isUnfixable
+                                ? "bg-[var(--bad-soft)]"
+                                : "hover:bg-[var(--surface-hover)]"
+                            }`}
                           >
-                            <td className="px-4 py-3.5 font-semibold text-white whitespace-nowrap">
-                              {row.originalTime && row.originalTime !== row.time ? (
-                                <div className="flex flex-col">
-                                  <span className="line-through text-[11px] font-normal text-slate-500">
+                            <td className="px-4 py-3.5 font-mono text-xs font-semibold text-[var(--fg)] whitespace-nowrap">
+                              {showDiffs && row.originalTime && row.originalTime !== row.time ? (
+                                <span>
+                                  <span className="line-through text-[var(--fg-muted)] mr-1.5">
                                     {row.originalTime}
                                   </span>
-                                  <span className="text-emerald-300 font-bold">
-                                    {row.time}
-                                  </span>
-                                </div>
-                              ) : (
-                                <span className="text-cyan-200/95 font-mono text-[13px]">
-                                  {row.time}
+                                  <span className="text-[var(--ok)]">{row.time}</span>
                                 </span>
+                              ) : (
+                                row.time
                               )}
                             </td>
-                            <td className="px-4 py-3.5 font-bold text-slate-100">
+                            <td className="px-4 py-3.5 font-bold text-[var(--fg)]">
                               {row.className}
                             </td>
-                            <td className="px-4 py-3.5 text-slate-200">
-                              <span className="inline-flex items-center gap-1.5 font-medium">
-                                {row.subject}
-                                {row.isLab && (
-                                  <span className="rounded-md bg-indigo-500/20 px-1.5 py-0.5 text-[10px] font-bold text-indigo-300 border border-indigo-400/35 shadow-[0_0_12px_-5px_rgba(129,140,248,0.8)]">
-                                    LAB
-                                  </span>
-                                )}
-                              </span>
-                            </td>
-                            <td className="px-4 py-3.5">
-                              {row.originalFaculty &&
-                              row.originalFaculty !== row.faculty ? (
-                                <div className="flex flex-col">
-                                  <span className="line-through text-[11px] text-slate-500">
-                                    {row.originalFaculty}
-                                  </span>
-                                  <span className="font-bold text-emerald-300">
-                                    {row.faculty}
-                                  </span>
-                                </div>
-                              ) : (
-                                <span className="text-slate-200 font-medium">
-                                  {row.faculty}
+                            <td className="px-4 py-3.5 text-[var(--fg)]">
+                              {row.subject}
+                              {row.isLab && (
+                                <span className="ml-1.5 rounded bg-[var(--info-soft)] border border-[var(--info-border)] px-1.5 py-0.5 font-mono text-[9px] font-bold text-[var(--info)]">
+                                  LAB
                                 </span>
                               )}
                             </td>
-                            <td className="px-4 py-3.5">
-                              {row.originalRoom && row.originalRoom !== row.room ? (
-                                <div className="flex flex-col">
-                                  <span className="line-through text-[11px] text-slate-500">
+                            <td className="px-4 py-3.5 text-[var(--fg-secondary)]">
+                              {showDiffs &&
+                              row.originalFaculty &&
+                              row.originalFaculty !== row.faculty ? (
+                                <span>
+                                  <span className="line-through opacity-55 mr-1.5">
+                                    {row.originalFaculty}
+                                  </span>
+                                  <span className="font-bold text-[var(--ok)]">
+                                    {row.faculty}
+                                  </span>
+                                </span>
+                              ) : (
+                                row.faculty
+                              )}
+                            </td>
+                            <td className="px-4 py-3.5 font-mono text-xs text-[var(--fg-secondary)]">
+                              {showDiffs && row.originalRoom && row.originalRoom !== row.room ? (
+                                <span>
+                                  <span className="line-through opacity-55 mr-1.5">
                                     {row.originalRoom}
                                   </span>
-                                  <span className="font-bold text-emerald-300">
+                                  <span className="font-bold text-[var(--ok)]">
                                     {row.room}
                                   </span>
-                                </div>
-                              ) : (
-                                <span className="text-slate-300 font-medium">
-                                  {row.room}
                                 </span>
+                              ) : (
+                                row.room
                               )}
                             </td>
                             <td className="px-4 py-3.5">
                               {row.status === "original" && (
-                                <span className="inline-flex items-center rounded-full bg-slate-800/90 border border-slate-700/80 px-2.5 py-0.5 text-[11px] font-medium text-slate-300">
+                                <span className="font-mono text-[10.5px] text-[var(--fg-muted)]">
                                   Scheduled
                                 </span>
                               )}
                               {isUpdated && (
-                                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 border border-emerald-400/45 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300 shadow-[0_0_16px_-5px_rgba(52,211,153,0.65)]">
+                                <span className="inline-flex items-center gap-1 rounded-full bg-[var(--ok-soft)] border border-[var(--ok-border)] px-2 py-0.5 font-mono text-[10px] font-bold text-[var(--ok)]">
                                   <CheckCircle2 className="h-3 w-3" />
-                                  {row.status === "rescheduled"
-                                    ? "Rescheduled"
-                                    : "Updated"}
+                                  {row.status === "rescheduled" ? "MOVED" : "FIXED"}
                                 </span>
                               )}
                               {isUnfixable && (
-                                <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/20 border border-rose-400/45 px-2.5 py-0.5 text-[11px] font-semibold text-rose-300 shadow-[0_0_16px_-5px_rgba(244,63,94,0.6)]">
+                                <span className="inline-flex items-center gap-1 rounded-full bg-[var(--bad-soft)] border border-[var(--bad-border)] px-2 py-0.5 font-mono text-[10px] font-bold text-[var(--bad)]">
                                   <XCircle className="h-3 w-3" />
-                                  No Slot Fix
+                                  HOLD
                                 </span>
                               )}
                             </td>
                           </tr>
                         );
-                      })
-                    )}
-                  </tbody>
-                </table>
-              </div>
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              {stageView === "graph" && (
+                <CausalFlowGraph
+                  branchName={activeBranch?.name ?? "Branch"}
+                  timetable={timetable}
+                  freeResources={freeResources}
+                  unavailabilities={unavailabilities}
+                  onTriggerQuickDisrupt={(msg) => submitMessage(msg)}
+                />
+              )}
             </div>
 
-            {/* SHARED Editable Availability & Subjects Matrix */}
-            <div className="panel-dark rounded-2xl overflow-hidden">
-              <div className="px-5 py-3.5 border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-2 bg-slate-900/50">
+            {/* SHARED TEACHER & ROOM AVAILABILITY (Inline Editable) */}
+            <div className="studio-card rounded-2xl overflow-hidden">
+              <div className="px-5 py-3 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-2 bg-[var(--surface-elevated)]">
                 <div>
-                  <h2 className="text-sm font-bold text-white">
-                    Shared Teacher &amp; Room Availability
+                  <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--fg)]">
+                    Shared Faculty &amp; Room Availability
                   </h2>
-                  <p className="text-xs text-slate-400">
-                    Same pool for{" "}
-                    <strong className="text-indigo-200">
-                      {branches.map((b) => b.shortCode).join(" & ")}
-                    </strong>{" "}
-                    • Click <strong className="text-slate-200">Edit</strong> to update slots or teacher subjects
+                  <p className="text-[11px] text-[var(--fg-muted)] mt-0.5">
+                    Unified pool for{" "}
+                    <span className="font-mono font-semibold text-[var(--fg-secondary)]">
+                      {branches.map((b) => b.shortCode).join(" · ")}
+                    </span>{" "}
+                    — click <strong>Edit</strong> to update slots &amp; subjects
                   </p>
                 </div>
+
                 <button
                   type="button"
                   onClick={() => {
                     setModalInitialTab("availability");
                     setShowDataModal(true);
                   }}
-                  className="inline-flex items-center gap-1 rounded-lg bg-indigo-500/15 border border-indigo-400/35 px-2.5 py-1 text-[11px] font-semibold text-indigo-200 hover:bg-indigo-500/25 transition"
+                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] hover:bg-[var(--surface-hover)] px-2.5 py-1 text-[11px] font-semibold text-[var(--fg)] transition"
                 >
                   <Plus className="h-3 w-3" />
                   Add Teacher / Room
@@ -960,7 +1331,7 @@ export default function SchedoraHomePage() {
 
               <div className="overflow-x-auto">
                 <table className="w-full text-xs text-left">
-                  <thead className="bg-slate-900/80 text-slate-400 text-[10px] uppercase tracking-wider border-b border-slate-800/80">
+                  <thead className="bg-[var(--bg-subtle)] text-[var(--fg-muted)] font-mono text-[10px] uppercase tracking-wider border-b border-[var(--border)]">
                     <tr>
                       <th className="px-4 py-2.5 font-semibold">Resource &amp; Subjects</th>
                       <th className="px-3 py-2.5 font-semibold">Type</th>
@@ -972,20 +1343,22 @@ export default function SchedoraHomePage() {
                       <th className="px-4 py-2.5 font-semibold text-right">Action</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-800/65">
+                  <tbody className="divide-y divide-[var(--border)]">
                     {freeResources.map((res) => {
                       const isEditing = editingResourceName === res.name;
                       return (
                         <tr
                           key={res.name}
-                          className={
+                          onMouseEnter={() => !isEditing && setSpotlightToken(res.name)}
+                          onMouseLeave={() => setSpotlightToken(null)}
+                          className={`transition-colors ${
                             isEditing
-                              ? "bg-indigo-500/10"
-                              : "hover:bg-slate-800/45 transition-colors"
-                          }
+                              ? "bg-[var(--accent-soft)]"
+                              : "hover:bg-[var(--surface-hover)]"
+                          }`}
                         >
                           <td className="px-4 py-2.5">
-                            <div className="font-semibold text-slate-100">
+                            <div className="font-semibold text-[var(--fg)]">
                               {res.name}
                             </div>
                             {res.type === "faculty" &&
@@ -993,8 +1366,8 @@ export default function SchedoraHomePage() {
                                 <input
                                   value={editSubjectsText}
                                   onChange={(e) => setEditSubjectsText(e.target.value)}
-                                  placeholder="e.g. DSA, Maths"
-                                  className="mt-1 w-full max-w-[190px] rounded border border-indigo-400/60 bg-[#070d1c] px-2 py-0.5 text-[11px] text-slate-100 focus:outline-none focus:ring-1 focus:ring-indigo-400"
+                                  placeholder="DSA, Maths, OS"
+                                  className="mt-1 w-full max-w-[190px] rounded border border-[var(--accent-border)] bg-[var(--bg)] px-2 py-0.5 text-[11px] text-[var(--fg)] focus:outline-none"
                                 />
                               ) : (
                                 <div className="flex flex-wrap gap-1 mt-1">
@@ -1002,13 +1375,13 @@ export default function SchedoraHomePage() {
                                     res.subjects.map((subj) => (
                                       <span
                                         key={subj}
-                                        className="rounded bg-indigo-500/15 border border-indigo-400/25 px-1.5 py-0.5 text-[10px] font-medium text-indigo-200"
+                                        className="rounded border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-1.5 py-0.5 font-mono text-[9.5px] font-medium text-[var(--fg-secondary)]"
                                       >
                                         {subj}
                                       </span>
                                     ))
                                   ) : (
-                                    <span className="text-[10px] text-slate-500 italic">
+                                    <span className="text-[10px] text-[var(--fg-muted)] italic">
                                       No subjects set
                                     </span>
                                   )}
@@ -1016,10 +1389,8 @@ export default function SchedoraHomePage() {
                               ))}
                           </td>
 
-                          <td className="px-3 py-2.5">
-                            <span className="capitalize text-[10px] rounded-md bg-slate-800/90 border border-slate-700/70 px-2 py-0.5 text-slate-300 font-semibold">
-                              {res.type}
-                            </span>
+                          <td className="px-3 py-2.5 capitalize text-[var(--fg-muted)]">
+                            {res.type}
                           </td>
 
                           {ALL_TIME_SLOTS.map((slot) => {
@@ -1030,13 +1401,13 @@ export default function SchedoraHomePage() {
                                   <button
                                     type="button"
                                     onClick={() => toggleEditSlot(slot)}
-                                    className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold transition ${
+                                    className={`rounded-md border px-2 py-0.5 font-mono text-[10px] font-bold transition ${
                                       active
-                                        ? "bg-emerald-500/20 border-emerald-400/55 text-emerald-300"
-                                        : "bg-slate-900 border-slate-700 text-slate-500 hover:bg-slate-800 hover:text-slate-300"
+                                        ? "bg-[var(--ok-soft)] border-[var(--ok-border)] text-[var(--ok)]"
+                                        : "bg-[var(--surface)] border-[var(--border-strong)] text-[var(--fg-muted)]"
                                     }`}
                                   >
-                                    {active ? "Free" : "Off"}
+                                    {active ? "FREE" : "OFF"}
                                   </button>
                                 </td>
                               );
@@ -1047,7 +1418,7 @@ export default function SchedoraHomePage() {
                               <td key={slot} className="px-2.5 py-2.5 text-center">
                                 <span
                                   title={badge.title}
-                                  className={`inline-block min-w-[44px] rounded-full border px-2 py-0.5 text-[10px] font-bold ${badge.cls}`}
+                                  className={`inline-block min-w-[44px] rounded-md border px-1.5 py-0.5 font-mono text-[9.5px] font-bold ${badge.cls}`}
                                 >
                                   {badge.label}
                                 </span>
@@ -1061,7 +1432,7 @@ export default function SchedoraHomePage() {
                                 <button
                                   type="button"
                                   onClick={() => saveEditedResource(res.name)}
-                                  className="inline-flex items-center gap-1 rounded-md bg-emerald-500 hover:bg-emerald-400 px-2 py-1 text-[10px] font-bold text-slate-950 transition"
+                                  className="inline-flex items-center gap-1 rounded-md bg-[var(--ok)] px-2 py-1 text-[10px] font-bold text-white transition"
                                 >
                                   <Save className="h-3 w-3" />
                                   Save
@@ -1069,15 +1440,14 @@ export default function SchedoraHomePage() {
                                 <button
                                   type="button"
                                   onClick={() => setEditingResourceName(null)}
-                                  className="rounded-md border border-slate-700 bg-slate-900 hover:bg-slate-800 p-1 text-slate-400"
-                                  title="Cancel"
+                                  className="rounded-md border border-[var(--border-strong)] bg-[var(--surface)] p-1 text-[var(--fg-muted)]"
                                 >
                                   <X className="h-3 w-3" />
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => deleteResource(res.name)}
-                                  className="rounded-md border border-rose-400/35 bg-rose-500/15 hover:bg-rose-500/25 p-1 text-rose-300"
+                                  className="rounded-md border border-[var(--bad-border)] bg-[var(--bad-soft)] p-1 text-[var(--bad)]"
                                   title="Delete resource"
                                 >
                                   <Trash2 className="h-3 w-3" />
@@ -1087,7 +1457,7 @@ export default function SchedoraHomePage() {
                               <button
                                 type="button"
                                 onClick={() => startEditingResource(res)}
-                                className="inline-flex items-center gap-1 rounded-md border border-slate-700/80 bg-slate-900/70 hover:bg-indigo-500/20 hover:border-indigo-400/45 hover:text-indigo-200 px-2 py-1 text-[11px] font-semibold text-slate-300 transition"
+                                className="inline-flex items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--surface)] hover:bg-[var(--surface-hover)] px-2 py-1 text-[11px] font-semibold text-[var(--fg-secondary)] hover:text-[var(--fg)] transition"
                               >
                                 <Pencil className="h-3 w-3" />
                                 Edit
@@ -1103,286 +1473,235 @@ export default function SchedoraHomePage() {
             </div>
           </section>
 
-          {/* Right Column: Glowing AI Console, Student Notice & Log */}
-          <section className="lg:col-span-5 space-y-6">
-            {/* Input Card with Voice Mic */}
-            <div className="console-glow rounded-2xl bg-[#0c1326]/90 backdrop-blur-xl overflow-hidden">
-              <div className="px-5 py-4 border-b border-slate-800/80 bg-gradient-to-r from-indigo-950/90 via-violet-950/75 to-slate-900/90 text-white flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  <div className="h-8 w-8 rounded-lg bg-indigo-500/25 border border-indigo-400/35 flex items-center justify-center shadow-[0_0_16px_-4px_rgba(129,140,248,0.65)]">
-                    <Sparkles className="h-4 w-4 text-cyan-300" />
-                  </div>
-                  <div>
-                    <h2 className="text-sm font-bold leading-tight text-white">
-                      Report Disruption ({activeBranch?.shortCode})
-                    </h2>
-                    <p className="text-[11px] text-indigo-200/85">
-                      Type or tap mic to speak naturally
-                    </p>
-                  </div>
-                </div>
-                {isListening && (
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-500/90 px-2.5 py-0.5 text-[10px] font-bold text-white shadow-[0_0_16px_rgba(244,63,94,0.65)]">
-                    <Volume2 className="h-3 w-3 animate-pulse" />
-                    Listening
-                  </span>
-                )}
+          {/* RIGHT INSPECTOR PANEL (Student Phone | Rescue Log | 6-Rule Audit) */}
+          <aside className="xl:col-span-4 space-y-4">
+            <div className="studio-card rounded-2xl overflow-hidden sticky top-[76px]">
+              {/* Inspector Tabs */}
+              <div className="px-3 pt-2.5 border-b border-[var(--border)] bg-[var(--surface-elevated)] flex items-center gap-1">
+                {(
+                  [
+                    { id: "phone", label: "Student Phone", icon: Smartphone },
+                    {
+                      id: "log",
+                      label: `Log${history.length ? ` (${history.length})` : ""}`,
+                      icon: History,
+                    },
+                    { id: "audit", label: "Audit", icon: ShieldCheck },
+                  ] as const
+                ).map((tab) => {
+                  const Icon = tab.icon;
+                  const active = inspectorTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setInspectorTab(tab.id)}
+                      className={`flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-2 text-[11.5px] font-semibold border-b-2 transition whitespace-nowrap ${
+                        active
+                          ? "border-[var(--accent)] text-[var(--fg)]"
+                          : "border-transparent text-[var(--fg-muted)] hover:text-[var(--fg)]"
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5" />
+                      {tab.label}
+                    </button>
+                  );
+                })}
               </div>
 
-              <div className="p-5 space-y-4">
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    submitMessage();
-                  }}
-                  className="space-y-3"
-                >
-                  <div className="relative">
-                    <textarea
-                      rows={3}
-                      value={input}
-                      onChange={(e) => setInput(e.target.value)}
-                      placeholder='Type or speak: "Patil sir is not available from 10 to 11"'
-                      className={`w-full rounded-xl border px-3.5 py-3 pr-14 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-2 transition resize-none ${
-                        isListening
-                          ? "border-rose-400/80 bg-rose-950/20 focus:ring-rose-500/30"
-                          : "border-slate-700/80 bg-[#070d1c] focus:border-indigo-400 focus:ring-indigo-500/25"
-                      }`}
-                    />
+              <div className="p-4 max-h-[calc(100vh-210px)] overflow-y-auto">
+                {/* 1. LIVE STUDENT PHONE + DIGITAL DOOR SIGN + REAL QR */}
+                {inspectorTab === "phone" && (
+                  <StudentPhonePreview
+                    branchName={activeBranch?.name ?? "Branch"}
+                    branchShortCode={activeBranch?.shortCode ?? "CS"}
+                    noticeText={latestNotice}
+                    timetable={timetable}
+                    onCopy={handleCopyNotice}
+                    onDownload={handleDownloadNotice}
+                    copied={copied}
+                  />
+                )}
 
-                    {/* Glowing Mic Voice Input Button */}
-                    <button
-                      type="button"
-                      onClick={toggleVoiceInput}
-                      disabled={loading}
-                      title={
-                        !speechSupported
-                          ? "Voice input not supported in this browser"
-                          : isListening
-                          ? "Stop listening"
-                          : "Speak disruption (voice-to-text)"
-                      }
-                      aria-label={
-                        isListening ? "Stop voice input" : "Start voice input"
-                      }
-                      className={`absolute right-2.5 top-2.5 h-9 w-9 rounded-xl flex items-center justify-center transition ${
-                        isListening
-                          ? "bg-rose-500 text-white mic-recording hover:bg-rose-400"
-                          : "bg-gradient-to-br from-indigo-500 to-cyan-500 text-white hover:from-indigo-400 hover:to-cyan-400 shadow-[0_0_18px_-4px_rgba(34,211,238,0.65)]"
-                      } disabled:opacity-50`}
-                    >
-                      {isListening ? (
-                        <MicOff className="h-4 w-4" />
-                      ) : (
-                        <Mic className="h-4 w-4" />
-                      )}
-                    </button>
+                {/* 2. RESOLUTION LOG */}
+                {inspectorTab === "log" && (
+                  <div className="space-y-3">
+                    {history.length === 0 ? (
+                      <div className="py-12 text-center text-xs text-[var(--fg-muted)] space-y-2">
+                        <History className="h-7 w-7 mx-auto opacity-30" />
+                        <p>No disruptions processed yet.</p>
+                        <p className="text-[11px]">
+                          Use the <strong className="text-[var(--fg)]">Cmd+K command bar</strong> below, tap the mic, or drag a chip onto a lecture card.
+                        </p>
+                      </div>
+                    ) : (
+                      history.map((item) => {
+                        const { response } = item;
+                        return (
+                          <div
+                            key={item.id}
+                            className="studio-enter rounded-xl border border-[var(--border-strong)] bg-[var(--surface-elevated)] p-3.5 space-y-2.5"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="rounded bg-[var(--info-soft)] border border-[var(--info-border)] px-1.5 py-0.5 font-mono text-[9px] font-bold text-[var(--info)]">
+                                    {item.branchName}
+                                  </span>
+                                  <p className="text-xs font-semibold text-[var(--fg)] truncate">
+                                    &ldquo;{item.userMessage}&rdquo;
+                                  </p>
+                                </div>
+                                <p className="font-mono text-[9.5px] text-[var(--fg-muted)] mt-0.5">
+                                  {item.timestamp} · {item.solveMs}ms ·{" "}
+                                  {response.usedLlm ? "LLM" : "Deterministic"}
+                                </p>
+                              </div>
+                              <span
+                                className={`shrink-0 rounded-full border px-2 py-0.5 font-mono text-[9.5px] font-bold ${
+                                  response.status === "resolved"
+                                    ? "bg-[var(--ok-soft)] border-[var(--ok-border)] text-[var(--ok)]"
+                                    : response.status === "needs_clarification"
+                                    ? "bg-[var(--accent-soft)] border-[var(--accent-border)] text-[var(--accent)]"
+                                    : "bg-[var(--bad-soft)] border-[var(--bad-border)] text-[var(--bad)]"
+                                }`}
+                              >
+                                {response.status === "resolved"
+                                  ? "OK"
+                                  : response.status === "needs_clarification"
+                                  ? "ASK"
+                                  : "HOLD"}
+                              </span>
+                            </div>
+
+                            <p className="text-xs text-[var(--fg-secondary)] leading-relaxed">
+                              {response.message}
+                            </p>
+
+                            {response.actions.map((action, i) => (
+                              <div
+                                key={i}
+                                className={`rounded-lg border p-2.5 text-[11px] space-y-1 ${
+                                  action.outcome === "unfixable"
+                                    ? "bg-[var(--bad-soft)] border-[var(--bad-border)] text-[var(--bad)]"
+                                    : "bg-[var(--ok-soft)] border-[var(--ok-border)] text-[var(--fg)]"
+                                }`}
+                              >
+                                <div className="font-bold">
+                                  {action.className} · {action.subject} ({action.time})
+                                </div>
+                                <div className="text-[var(--fg-secondary)]">
+                                  {action.changeSummary}
+                                </div>
+                                <div className="text-[10.5px] text-[var(--fg-muted)]">
+                                  {action.reason}
+                                </div>
+
+                                {action.rescheduleSuggestion && (
+                                  <div className="pt-2 mt-1.5 border-t border-[var(--bad-border)] flex items-center justify-between gap-2">
+                                    <span className="text-[10.5px] text-[var(--fg)] inline-flex items-center gap-1">
+                                      Move
+                                      <ArrowRight className="h-3 w-3 text-[var(--accent)]" />
+                                      <strong className="font-mono">
+                                        {action.rescheduleSuggestion.newTime} ·{" "}
+                                        {action.rescheduleSuggestion.newRoom}
+                                      </strong>
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleApplyReschedule(
+                                          action.rescheduleSuggestion!
+                                        )
+                                      }
+                                      className="rounded-md bg-[var(--accent)] px-2 py-1 text-[10px] font-bold text-white hover:opacity-90 transition"
+                                    >
+                                      Apply
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        );
+                      })
+                    )}
                   </div>
+                )}
 
-                  {voiceHint && (
-                    <div className="rounded-lg bg-indigo-500/15 border border-indigo-400/30 px-3 py-2 text-[11px] font-medium text-indigo-200 flex items-center gap-2">
-                      <Mic className="h-3.5 w-3.5 shrink-0 text-cyan-300" />
-                      <span>{voiceHint}</span>
-                    </div>
-                  )}
-
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] text-slate-400">
-                      {pendingResource
-                        ? `Clarifying time for: ${pendingResource.name}`
-                        : "Review text before clicking Fix"}
-                    </span>
-
-                    <button
-                      type="submit"
-                      disabled={loading || !input.trim()}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-600 via-violet-600 to-cyan-600 hover:from-indigo-500 hover:via-violet-500 hover:to-cyan-500 px-4 py-2 text-xs font-bold text-white disabled:opacity-40 transition shadow-[0_0_24px_-6px_rgba(99,102,241,0.75)] hover:shadow-[0_0_30px_-4px_rgba(34,211,238,0.6)]"
-                    >
-                      <Send className="h-3.5 w-3.5" />
-                      {loading ? "Resolving..." : "Fix Timetable"}
-                    </button>
-                  </div>
-                </form>
-
-                {/* Quick Test Chips */}
-                <div className="pt-3 border-t border-slate-800/80">
-                  <p className="text-[11px] font-semibold text-slate-400 mb-2">
-                    Quick prompts for {activeBranch?.name}:
-                  </p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {quickPrompts.map((prompt) => (
-                      <button
-                        key={prompt}
-                        type="button"
-                        onClick={() => setInput(prompt)}
-                        disabled={loading}
-                        className="rounded-full border border-slate-700/80 bg-slate-900/70 hover:bg-indigo-500/20 hover:border-indigo-400/50 hover:text-indigo-200 px-2.5 py-1 text-[11px] font-medium text-slate-300 transition"
+                {/* 3. INDEPENDENT CONSTRAINT AUDIT */}
+                {inspectorTab === "audit" && (
+                  <div className="space-y-2.5">
+                    <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-elevated)] px-3.5 py-2.5 flex items-center justify-between">
+                      <span className="text-xs font-bold text-[var(--fg)]">
+                        Independent Constraint Verifier
+                      </span>
+                      <span
+                        className={`font-mono text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                          auditChecks.every((c) => c.ok)
+                            ? "bg-[var(--ok-soft)] border-[var(--ok-border)] text-[var(--ok)]"
+                            : "bg-[var(--bad-soft)] border-[var(--bad-border)] text-[var(--bad)]"
+                        }`}
                       >
-                        {prompt}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                        {auditChecks.filter((c) => c.ok).length}/{auditChecks.length} PASS
+                      </span>
+                    </div>
 
-                {errorMsg && (
-                  <div className="rounded-xl bg-rose-500/15 border border-rose-400/35 p-3 text-xs font-medium text-rose-200">
-                    {errorMsg}
+                    {auditChecks.map((check) => (
+                      <div
+                        key={check.label}
+                        className="rounded-xl border border-[var(--border)] bg-[var(--surface-elevated)] px-3.5 py-2.5 flex items-start justify-between gap-2.5"
+                      >
+                        <div className="flex items-start gap-2 min-w-0">
+                          {check.ok ? (
+                            <CheckCircle2 className="h-3.5 w-3.5 text-[var(--ok)] mt-0.5 shrink-0" />
+                          ) : (
+                            <XCircle className="h-3.5 w-3.5 text-[var(--bad)] mt-0.5 shrink-0" />
+                          )}
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-[var(--fg)]">
+                              {check.label}
+                            </div>
+                            <div className="text-[10.5px] text-[var(--fg-muted)] mt-0.5 leading-snug">
+                              {check.detail}
+                            </div>
+                          </div>
+                        </div>
+                        <span
+                          className={`shrink-0 font-mono text-[9.5px] font-bold px-1.5 py-0.5 rounded border ${
+                            check.ok
+                              ? "bg-[var(--ok-soft)] border-[var(--ok-border)] text-[var(--ok)]"
+                              : "bg-[var(--bad-soft)] border-[var(--bad-border)] text-[var(--bad)]"
+                          }`}
+                        >
+                          {check.ok ? "PASS" : "FAIL"}
+                        </span>
+                      </div>
+                    ))}
                   </div>
                 )}
               </div>
             </div>
-
-            {/* Student Notice Card */}
-            {latestNotice && (
-              <div className="rounded-2xl border border-emerald-400/35 bg-[#0c1624]/90 backdrop-blur-xl shadow-[0_0_28px_-12px_rgba(52,211,153,0.45)] overflow-hidden">
-                <div className="px-5 py-3 border-b border-emerald-400/20 bg-emerald-500/10 flex items-center justify-between gap-2">
-                  <h2 className="text-xs font-bold text-emerald-200">
-                    Student Group Notice (WhatsApp-Ready)
-                  </h2>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={handleCopyNotice}
-                      className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/35 bg-emerald-950/60 hover:bg-emerald-500/25 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 transition"
-                    >
-                      {copied ? (
-                        <>
-                          <Check className="h-3 w-3 text-emerald-300" />
-                          Copied
-                        </>
-                      ) : (
-                        <>
-                          <ClipboardCopy className="h-3 w-3" />
-                          Copy
-                        </>
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleDownloadNotice}
-                      className="inline-flex items-center justify-center rounded-lg border border-emerald-400/35 bg-emerald-950/60 hover:bg-emerald-500/25 p-1.5 text-emerald-200 transition"
-                      title="Download notice as .txt"
-                    >
-                      <Download className="h-3 w-3" />
-                    </button>
-                  </div>
-                </div>
-                <pre className="p-4 whitespace-pre-wrap text-xs text-slate-200 font-sans leading-relaxed">
-                  {latestNotice}
-                </pre>
-              </div>
-            )}
-
-            {/* Resolution Log */}
-            {history.length > 0 && (
-              <div className="space-y-3">
-                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-400 px-1">
-                  Resolution Log ({history.length})
-                </h2>
-                {history.map((item) => {
-                  const { response } = item;
-                  return (
-                    <div
-                      key={item.id}
-                      className="panel-dark rounded-2xl p-4 space-y-3"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <div className="flex items-center gap-1.5">
-                            <span className="rounded bg-indigo-500/20 border border-indigo-400/35 px-1.5 py-0.5 text-[9px] font-bold text-indigo-200">
-                              {item.branchName}
-                            </span>
-                            <p className="text-xs font-semibold text-slate-100">
-                              &ldquo;{item.userMessage}&rdquo;
-                            </p>
-                          </div>
-                          <p className="text-[10px] text-slate-500 mt-0.5">
-                            {item.timestamp} •{" "}
-                            {response.usedLlm ? "LLM + Solver" : "Smart NLP + Solver"}
-                          </p>
-                        </div>
-                        <span
-                          className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-bold border ${
-                            response.status === "resolved"
-                              ? "bg-emerald-500/15 text-emerald-300 border-emerald-400/35"
-                              : response.status === "needs_clarification"
-                              ? "bg-amber-500/15 text-amber-300 border-amber-400/35"
-                              : "bg-rose-500/15 text-rose-300 border-rose-400/35"
-                          }`}
-                        >
-                          {response.status === "resolved"
-                            ? "Resolved"
-                            : response.status === "needs_clarification"
-                            ? "Clarification"
-                            : response.status === "partial"
-                            ? "Partial Fix"
-                            : "No In-Slot Fix"}
-                        </span>
-                      </div>
-
-                      <p className="text-xs text-slate-300 leading-relaxed">
-                        {response.message}
-                      </p>
-
-                      {response.actions.length > 0 && (
-                        <div className="space-y-2 pt-1">
-                          {response.actions.map((action, i) => (
-                            <div
-                              key={i}
-                              className={`rounded-xl border p-3 text-xs space-y-1.5 ${
-                                action.outcome === "unfixable"
-                                  ? "bg-rose-500/10 border-rose-400/30 text-rose-200"
-                                  : "bg-emerald-500/10 border-emerald-400/30 text-emerald-100"
-                              }`}
-                            >
-                              <div className="font-bold text-white">
-                                {action.className} • {action.subject} ({action.time})
-                              </div>
-                              <div className="font-medium">
-                                {action.changeSummary}
-                              </div>
-                              <div className="text-[11px] opacity-85">
-                                Reason: {action.reason}
-                              </div>
-
-                              {action.rescheduleSuggestion && (
-                                <div className="pt-2 flex items-center justify-between gap-2 border-t border-rose-400/25 mt-1.5">
-                                  <span className="text-[11px] font-medium text-slate-200 inline-flex items-center gap-1 flex-wrap">
-                                    Alternate slot
-                                    <ArrowRight className="h-3 w-3 text-cyan-300" />
-                                    <strong>
-                                      {action.rescheduleSuggestion.newTime}
-                                    </strong>{" "}
-                                    in{" "}
-                                    <strong>
-                                      {action.rescheduleSuggestion.newRoom}
-                                    </strong>
-                                  </span>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      handleApplyReschedule(
-                                        action.rescheduleSuggestion!
-                                      )
-                                    }
-                                    className="shrink-0 rounded-lg bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 px-2.5 py-1 text-[11px] font-semibold text-white transition"
-                                  >
-                                    Move to {action.rescheduleSuggestion.newTime}
-                                  </button>
-                                </div>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </section>
+          </aside>
         </div>
       </main>
+
+      {/* FLOATING COMMAND BAR (Cmd+K + Live Audio Waveform Mic + Solver Ticker) */}
+      <CommandDock
+        input={input}
+        setInput={setInput}
+        onSubmit={() => submitMessage()}
+        loading={loading}
+        solverStep={solverStep}
+        isListening={isListening}
+        speechSupported={speechSupported}
+        onToggleVoice={toggleVoiceInput}
+        pendingResourceName={pendingResource?.name ?? null}
+        quickPrompts={quickPrompts}
+        onPickPrompt={(p) => setInput(p)}
+        errorMsg={errorMsg}
+        voiceHint={voiceHint}
+      />
 
       {/* Add New Timetable & Shared Availability Modal */}
       <DataManagerModal
@@ -1395,6 +1714,7 @@ export default function SchedoraHomePage() {
         onSelectBranch={(id) => {
           setActiveBranchId(id);
           setPendingResource(null);
+          setSpotlightToken(null);
         }}
         onUpdateBranchEntries={updateBranchEntries}
         onCreateBranch={handleCreateBranch}

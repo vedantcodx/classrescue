@@ -2,126 +2,173 @@
 @tailwind components;
 @tailwind utilities;
 
-:root {
+/* Dual-theme system: Matte Mission Control (dark) ↔ Swiss Editorial Precision (light) */
+:root,
+html[data-theme="dark"] {
   color-scheme: dark;
+  --bg: #09090b;
+  --bg-subtle: #0e0e11;
+  --surface: #121216;
+  --surface-elevated: #17171c;
+  --surface-hover: #1d1d24;
+  --border: rgba(255, 255, 255, 0.085);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --fg: #fafafa;
+  --fg-secondary: #a1a1aa;
+  --fg-muted: #71717a;
+  --accent: #f97316; /* Signal Orange — disruption / focus */
+  --accent-soft: rgba(249, 115, 22, 0.12);
+  --accent-border: rgba(249, 115, 22, 0.35);
+  --ok: #10b981; /* Verified Mint */
+  --ok-soft: rgba(16, 185, 129, 0.11);
+  --ok-border: rgba(16, 185, 129, 0.32);
+  --bad: #f43f5e; /* Blocked Crimson */
+  --bad-soft: rgba(244, 63, 94, 0.12);
+  --bad-border: rgba(244, 63, 94, 0.34);
+  --info: #818cf8;
+  --info-soft: rgba(99, 102, 241, 0.12);
+  --info-border: rgba(129, 140, 248, 0.32);
+  --grid-dot: rgba(255, 255, 255, 0.055);
+  --shadow-stage: 0 24px 60px -28px rgba(0, 0, 0, 0.9);
+  --shadow-dock: 0 24px 64px -18px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(255, 255, 255, 0.08);
+  --dock-bg: rgba(16, 16, 20, 0.88);
+  --topbar-bg: rgba(9, 9, 11, 0.84);
+}
+
+html[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f6f5f2;
+  --bg-subtle: #eeede8;
+  --surface: #ffffff;
+  --surface-elevated: #fafaf8;
+  --surface-hover: #f2f1ec;
+  --border: #e3e2dc;
+  --border-strong: #cfcdc5;
+  --fg: #111110;
+  --fg-secondary: #52524c;
+  --fg-muted: #78786f;
+  --accent: #ea580c; /* International Signal Orange */
+  --accent-soft: rgba(234, 88, 12, 0.09);
+  --accent-border: rgba(234, 88, 12, 0.32);
+  --ok: #059669;
+  --ok-soft: rgba(5, 150, 105, 0.09);
+  --ok-border: rgba(5, 150, 105, 0.3);
+  --bad: #e11d48;
+  --bad-soft: rgba(225, 29, 72, 0.08);
+  --bad-border: rgba(225, 29, 72, 0.3);
+  --info: #4f46e5;
+  --info-soft: rgba(79, 70, 229, 0.08);
+  --info-border: rgba(79, 70, 229, 0.28);
+  --grid-dot: rgba(17, 17, 16, 0.075);
+  --shadow-stage: 0 18px 44px -26px rgba(17, 17, 16, 0.14);
+  --shadow-dock: 0 22px 54px -20px rgba(17, 17, 16, 0.22), 0 0 0 1px rgba(17, 17, 16, 0.08);
+  --dock-bg: rgba(255, 255, 255, 0.9);
+  --topbar-bg: rgba(246, 245, 242, 0.86);
 }
 
 body {
-  background-color: #060913;
-  color: #f1f5f9;
-  background-image:
-    radial-gradient(ellipse 80% 50% at 18% -10%, rgba(99, 102, 241, 0.2), transparent 60%),
-    radial-gradient(ellipse 65% 45% at 88% 8%, rgba(6, 182, 212, 0.14), transparent 55%),
-    radial-gradient(ellipse 55% 40% at 50% 100%, rgba(16, 185, 129, 0.08), transparent 60%),
-    radial-gradient(rgba(148, 163, 184, 0.07) 1px, transparent 1px);
-  background-size: 100% 100%, 100% 100%, 100% 100%, 24px 24px;
-  background-attachment: fixed;
+  background-color: var(--bg);
+  color: var(--fg);
+  background-image: radial-gradient(var(--grid-dot) 1px, transparent 1px);
+  background-size: 24px 24px;
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  transition: background-color 0.25s ease, color 0.25s ease;
 }
 
-/* Premium ambient glow for the main live timetable card */
-.timetable-glow {
-  position: relative;
-  border: 1px solid rgba(129, 140, 248, 0.42);
-  box-shadow:
-    0 0 0 1px rgba(99, 102, 241, 0.12) inset,
-    0 0 28px -6px rgba(99, 102, 241, 0.35),
-    0 0 60px -18px rgba(34, 211, 238, 0.26),
-    0 22px 50px -20px rgba(0, 0, 0, 0.78);
-  transition: box-shadow 0.35s ease, border-color 0.35s ease, transform 0.25s ease;
+.font-mono {
+  font-family: var(--font-mono), ui-monospace, SFMono-Regular, monospace;
 }
 
-.timetable-glow:hover {
-  border-color: rgba(129, 140, 248, 0.65);
-  box-shadow:
-    0 0 0 1px rgba(165, 180, 252, 0.22) inset,
-    0 0 36px -4px rgba(99, 102, 241, 0.48),
-    0 0 72px -16px rgba(34, 211, 238, 0.36),
-    0 24px 55px -20px rgba(0, 0, 0, 0.85);
+/* Tactile surfaces */
+.studio-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-stage);
+  transition: border-color 0.2s ease, background-color 0.25s ease, transform 0.2s ease;
 }
 
-/* Subtle interactive glow on cards */
-.panel-dark {
-  background: rgba(12, 18, 34, 0.78);
-  backdrop-filter: blur(14px);
-  border: 1px solid rgba(148, 163, 184, 0.14);
-  box-shadow: 0 16px 40px -20px rgba(0, 0, 0, 0.75);
-  transition: border-color 0.25s ease, box-shadow 0.25s ease;
+.studio-topbar {
+  background: var(--topbar-bg);
+  backdrop-filter: blur(16px);
+  border-bottom: 1px solid var(--border);
 }
 
-.panel-dark:hover {
-  border-color: rgba(129, 140, 248, 0.3);
+.studio-dock {
+  background: var(--dock-bg);
+  backdrop-filter: blur(20px);
+  box-shadow: var(--shadow-dock);
 }
 
-.kpi-card {
-  background: rgba(13, 20, 38, 0.78);
-  backdrop-filter: blur(12px);
-  border: 1px solid rgba(148, 163, 184, 0.14);
-  box-shadow: 0 12px 28px -18px rgba(0, 0, 0, 0.8);
-  transition: transform 0.22s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+/* Animated flowing dashed edge for causal graph */
+@keyframes flowDash {
+  to {
+    stroke-dashoffset: -28;
+  }
 }
 
-.kpi-card:hover {
-  transform: translateY(-2px);
-  border-color: rgba(129, 140, 248, 0.42);
-  box-shadow:
-    0 0 24px -8px rgba(99, 102, 241, 0.38),
-    0 18px 34px -18px rgba(0, 0, 0, 0.85);
+.flow-edge-animated {
+  stroke-dasharray: 6 6;
+  animation: flowDash 1.2s linear infinite;
 }
 
-.console-glow {
-  border: 1px solid rgba(129, 140, 248, 0.34);
-  box-shadow:
-    0 0 26px -10px rgba(99, 102, 241, 0.34),
-    0 20px 44px -20px rgba(0, 0, 0, 0.82);
-  transition: border-color 0.3s ease, box-shadow 0.3s ease;
+/* Smooth fade-in-up for card transitions & solver results */
+@keyframes studioEnter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
-.console-glow:focus-within {
-  border-color: rgba(129, 140, 248, 0.65);
-  box-shadow:
-    0 0 36px -6px rgba(99, 102, 241, 0.46),
-    0 0 60px -20px rgba(34, 211, 238, 0.24),
-    0 22px 48px -20px rgba(0, 0, 0, 0.85);
+.studio-enter {
+  animation: studioEnter 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-.row-updated-glow {
-  background: linear-gradient(90deg, rgba(16, 185, 129, 0.14), rgba(16, 185, 129, 0.05));
-  box-shadow: inset 3px 0 0 #34d399;
+/* Drag-over target indicator */
+.drop-target-active {
+  border-color: var(--accent) !important;
+  background-color: var(--accent-soft) !important;
+  transform: scale(1.01);
 }
 
-.row-unfixable-glow {
-  background: linear-gradient(90deg, rgba(244, 63, 94, 0.16), rgba(244, 63, 94, 0.05));
-  box-shadow: inset 3px 0 0 #fb7185;
-}
-
-@keyframes pulse-ring {
+/* Refined recording pulse */
+@keyframes recRing {
   0% {
-    box-shadow: 0 0 0 0 rgba(244, 63, 94, 0.65);
+    box-shadow: 0 0 0 0 rgba(244, 63, 94, 0.55);
   }
   70% {
-    box-shadow: 0 0 0 11px rgba(244, 63, 94, 0);
+    box-shadow: 0 0 0 9px rgba(244, 63, 94, 0);
   }
   100% {
     box-shadow: 0 0 0 0 rgba(244, 63, 94, 0);
   }
 }
 
-.mic-recording {
-  animation: pulse-ring 1.35s infinite;
+.mic-live {
+  animation: recRing 1.3s ease-out infinite;
 }
 
-/* Clean dark scrollbar */
+/* Hide scrollbars nicely on horizontal strip */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Clean scrollbars */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
 }
 ::-webkit-scrollbar-track {
-  background: #0a1020;
+  background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #27324e;
+  background: var(--border-strong);
   border-radius: 999px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: #3d4d75;
 }

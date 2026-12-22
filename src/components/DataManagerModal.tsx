@@ -169,25 +169,25 @@ export function DataManagerModal({
   };
 
   const inputCls =
-    "rounded-lg border border-slate-700/80 bg-[#0a1020] px-2.5 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/25 transition";
+    "rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] px-2.5 py-2 text-xs text-[var(--fg)] placeholder:text-[var(--fg-muted)] focus:border-[var(--accent)] focus:outline-none transition";
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-md p-4">
-      <div className="w-full max-w-4xl max-h-[90vh] flex flex-col rounded-2xl border border-indigo-400/25 bg-[#0b1120] shadow-[0_0_60px_-15px_rgba(99,102,241,0.35),0_25px_60px_-15px_rgba(0,0,0,0.9)] overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-sm p-4">
+      <div className="studio-enter w-full max-w-4xl max-h-[88vh] flex flex-col rounded-2xl border border-[var(--border-strong)] bg-[var(--surface)] shadow-2xl overflow-hidden">
         {/* Header */}
-        <div className="px-6 py-4 border-b border-slate-800/80 flex items-center justify-between bg-slate-900/60">
+        <div className="px-6 py-4 border-b border-[var(--border)] flex items-center justify-between bg-[var(--surface-elevated)]">
           <div>
-            <h2 className="text-base font-bold text-white">
+            <h2 className="text-[15px] font-bold text-[var(--fg)]">
               Add New Timetable &amp; Shared Availability
             </h2>
-            <p className="text-xs text-slate-400 mt-0.5">
-              Timetables are organized by branch (CS, IT, etc.) while teacher &amp; room availability is shared across all branches.
+            <p className="text-xs text-[var(--fg-muted)] mt-0.5">
+              Organize timetables by branch (CS, IT, custom) with one shared faculty &amp; room pool.
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white transition"
+            className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--fg)] transition"
             aria-label="Close modal"
           >
             <X className="h-4 w-4" />
@@ -195,15 +195,15 @@ export function DataManagerModal({
         </div>
 
         {/* Tabs */}
-        <div className="px-6 pt-3 border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-2 bg-[#0b1120]">
+        <div className="px-6 pt-2.5 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-2">
           <div className="flex gap-1">
             <button
               type="button"
               onClick={() => setTab("timetable")}
               className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold border-b-2 transition ${
                 tab === "timetable"
-                  ? "border-indigo-400 text-indigo-300"
-                  : "border-transparent text-slate-400 hover:text-slate-200"
+                  ? "border-[var(--accent)] text-[var(--fg)]"
+                  : "border-transparent text-[var(--fg-muted)] hover:text-[var(--fg)]"
               }`}
             >
               <Calendar className="h-3.5 w-3.5" />
@@ -214,8 +214,8 @@ export function DataManagerModal({
               onClick={() => setTab("availability")}
               className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold border-b-2 transition ${
                 tab === "availability"
-                  ? "border-indigo-400 text-indigo-300"
-                  : "border-transparent text-slate-400 hover:text-slate-200"
+                  ? "border-[var(--accent)] text-[var(--fg)]"
+                  : "border-transparent text-[var(--fg-muted)] hover:text-[var(--fg)]"
               }`}
             >
               <Users className="h-3.5 w-3.5" />
@@ -229,7 +229,7 @@ export function DataManagerModal({
               onResetBenchmark();
               onClose();
             }}
-            className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-400 hover:text-indigo-300 pb-2 transition"
+            className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--fg-muted)] hover:text-[var(--accent)] pb-2 transition"
           >
             <RotateCcw className="h-3 w-3" />
             Reset to PDF Demo Data
@@ -240,16 +240,16 @@ export function DataManagerModal({
         <div className="p-6 overflow-y-auto space-y-5 flex-1">
           {tab === "timetable" ? (
             <>
-              <div className="rounded-xl border border-slate-800 bg-slate-900/55 p-4 space-y-3">
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-elevated)] p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-xs font-bold text-slate-200">
-                    <Building2 className="h-4 w-4 text-indigo-400" />
+                  <div className="flex items-center gap-2 text-xs font-bold text-[var(--fg)]">
+                    <Building2 className="h-4 w-4 text-[var(--accent)]" />
                     Select Branch Timetable
                   </div>
                   <button
                     type="button"
                     onClick={() => setShowNewBranch((v) => !v)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-indigo-400/35 bg-indigo-500/15 px-2.5 py-1 text-[11px] font-semibold text-indigo-200 hover:bg-indigo-500/25 transition"
+                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--fg)] hover:border-[var(--accent-border)] transition"
                   >
                     <FolderPlus className="h-3.5 w-3.5" />
                     {showNewBranch ? "Cancel" : "Create New Branch"}
@@ -267,30 +267,18 @@ export function DataManagerModal({
                           setSelectedBranchId(b.id);
                           onSelectBranch(b.id);
                         }}
-                        className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                        className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
                           active
-                            ? "bg-indigo-600 text-white border-indigo-400/70 shadow-[0_0_20px_-6px_rgba(99,102,241,0.7)]"
-                            : "bg-slate-900 text-slate-300 border-slate-700/80 hover:border-indigo-400/50 hover:text-white"
+                            ? "bg-[var(--fg)] text-[var(--bg)] border-[var(--fg)]"
+                            : "bg-[var(--surface)] text-[var(--fg-secondary)] border-[var(--border-strong)] hover:text-[var(--fg)]"
                         }`}
                       >
                         <span>{b.name}</span>
-                        <span
-                          className={`rounded px-1.5 py-0.5 text-[10px] ${
-                            active
-                              ? "bg-white/20 text-white"
-                              : "bg-slate-800 text-slate-400"
-                          }`}
-                        >
+                        <span className="font-mono text-[10px] opacity-75">
                           {b.entries.length}
                         </span>
                         {b.isDemo && (
-                          <span
-                            className={`rounded px-1.5 py-0.5 text-[9px] uppercase font-bold ${
-                              active
-                                ? "bg-emerald-400/25 text-emerald-200"
-                                : "bg-emerald-500/15 text-emerald-300 border border-emerald-400/25"
-                            }`}
-                          >
+                          <span className="rounded px-1 py-0.5 text-[8.5px] font-bold uppercase bg-[var(--ok-soft)] text-[var(--ok)] border border-[var(--ok-border)]">
                             Demo
                           </span>
                         )}
@@ -302,7 +290,7 @@ export function DataManagerModal({
                 {showNewBranch && (
                   <form
                     onSubmit={handleAddBranch}
-                    className="pt-2 border-t border-slate-800 flex flex-wrap gap-2 items-center"
+                    className="pt-3 border-t border-[var(--border)] flex flex-wrap gap-2 items-center"
                   >
                     <input
                       required
@@ -314,12 +302,12 @@ export function DataManagerModal({
                     <input
                       value={newBranchCode}
                       onChange={(e) => setNewBranchCode(e.target.value)}
-                      placeholder="Code (e.g. ENTC)"
+                      placeholder="Code (ENTC)"
                       className={`w-28 ${inputCls}`}
                     />
                     <button
                       type="submit"
-                      className="rounded-lg bg-indigo-500 hover:bg-indigo-400 px-3.5 py-2 text-xs font-semibold text-white transition"
+                      className="rounded-lg bg-[var(--accent)] px-3.5 py-2 text-xs font-bold text-white hover:opacity-90 transition"
                     >
                       Add Branch
                     </button>
@@ -329,12 +317,14 @@ export function DataManagerModal({
 
               <form
                 onSubmit={handleAddClass}
-                className="rounded-xl border border-indigo-400/25 bg-indigo-950/25 p-4 space-y-3"
+                className="rounded-xl border border-[var(--border)] bg-[var(--bg-subtle)] p-4 space-y-3"
               >
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-100">
+                  <span className="text-xs font-bold text-[var(--fg)]">
                     Add Class to{" "}
-                    <span className="text-cyan-300">{selectedBranch?.name}</span>
+                    <span className="text-[var(--accent)]">
+                      {selectedBranch?.name}
+                    </span>
                   </span>
                   {selectedBranch && selectedBranch.entries.length > 0 && (
                     <button
@@ -342,7 +332,7 @@ export function DataManagerModal({
                       onClick={() =>
                         onUpdateBranchEntries(selectedBranch.id, [])
                       }
-                      className="text-[11px] font-medium text-rose-400 hover:text-rose-300 hover:underline"
+                      className="text-[11px] font-medium text-[var(--bad)] hover:underline"
                     >
                       Clear branch classes
                     </button>
@@ -365,45 +355,45 @@ export function DataManagerModal({
                     required
                     value={className}
                     onChange={(e) => setClassName(e.target.value)}
-                    placeholder="Class (e.g. SY-IT)"
+                    placeholder="Class (SY-IT)"
                     className={inputCls}
                   />
                   <input
                     required
                     value={subject}
                     onChange={(e) => setSubject(e.target.value)}
-                    placeholder="Subject (e.g. OS)"
+                    placeholder="Subject (OS)"
                     className={inputCls}
                   />
                   <input
                     required
                     value={faculty}
                     onChange={(e) => setFaculty(e.target.value)}
-                    placeholder="Faculty (e.g. Kale)"
+                    placeholder="Faculty (Kale)"
                     className={inputCls}
                   />
                   <input
                     required
                     value={room}
                     onChange={(e) => setRoom(e.target.value)}
-                    placeholder="Room (e.g. 401)"
+                    placeholder="Room (401)"
                     className={inputCls}
                   />
                 </div>
 
                 <div className="flex items-center justify-between pt-1">
-                  <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                  <label className="inline-flex items-center gap-2 text-xs text-[var(--fg-secondary)] cursor-pointer">
                     <input
                       type="checkbox"
                       checked={isLab}
                       onChange={(e) => setIsLab(e.target.checked)}
-                      className="rounded border-slate-600 bg-slate-900 text-indigo-500 focus:ring-indigo-500"
+                      className="rounded border-[var(--border-strong)] accent-[#F97316]"
                     />
                     Lab session (strictly requires a Lab room)
                   </label>
                   <button
                     type="submit"
-                    className="inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 px-3.5 py-1.5 text-xs font-semibold text-white transition shadow-[0_0_16px_-4px_rgba(99,102,241,0.55)]"
+                    className="inline-flex items-center gap-1 rounded-lg bg-[var(--accent)] px-3.5 py-1.5 text-xs font-bold text-white hover:opacity-90 transition"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     Add to {selectedBranch?.shortCode}
@@ -411,9 +401,9 @@ export function DataManagerModal({
                 </div>
               </form>
 
-              <div className="rounded-xl border border-slate-800 overflow-hidden bg-slate-950/50">
+              <div className="rounded-xl border border-[var(--border)] overflow-hidden">
                 <table className="w-full text-xs text-left">
-                  <thead className="bg-slate-900/90 border-b border-slate-800 text-slate-400 uppercase text-[10px] tracking-wider">
+                  <thead className="bg-[var(--surface-elevated)] border-b border-[var(--border)] text-[var(--fg-muted)] font-mono uppercase text-[10px] tracking-wider">
                     <tr>
                       <th className="px-3.5 py-2.5">Time</th>
                       <th className="px-3.5 py-2.5">Class</th>
@@ -423,44 +413,47 @@ export function DataManagerModal({
                       <th className="px-3.5 py-2.5 text-right">Remove</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-800/70">
+                  <tbody className="divide-y divide-[var(--border)]">
                     {!selectedBranch || selectedBranch.entries.length === 0 ? (
                       <tr>
                         <td
                           colSpan={6}
-                          className="px-4 py-6 text-center text-slate-500"
+                          className="px-4 py-6 text-center text-[var(--fg-muted)]"
                         >
                           No classes in this branch yet. Add your first lecture above.
                         </td>
                       </tr>
                     ) : (
                       selectedBranch.entries.map((row) => (
-                        <tr key={row.id} className="hover:bg-slate-800/45 transition-colors">
-                          <td className="px-3.5 py-2.5 font-semibold text-white">
+                        <tr
+                          key={row.id}
+                          className="hover:bg-[var(--surface-hover)] transition-colors"
+                        >
+                          <td className="px-3.5 py-2.5 font-mono font-semibold text-[var(--fg)]">
                             {row.time}
                           </td>
-                          <td className="px-3.5 py-2.5 text-slate-200">
+                          <td className="px-3.5 py-2.5 font-medium text-[var(--fg)]">
                             {row.className}
                           </td>
-                          <td className="px-3.5 py-2.5 text-slate-200">
+                          <td className="px-3.5 py-2.5 text-[var(--fg-secondary)]">
                             {row.subject}
                             {row.isLab && (
-                              <span className="ml-1.5 rounded bg-indigo-500/20 px-1.5 py-0.5 text-[9px] font-bold text-indigo-300 border border-indigo-400/30">
+                              <span className="ml-1.5 rounded bg-[var(--info-soft)] border border-[var(--info-border)] px-1.5 py-0.5 font-mono text-[9px] font-bold text-[var(--info)]">
                                 LAB
                               </span>
                             )}
                           </td>
-                          <td className="px-3.5 py-2.5 text-slate-300">
+                          <td className="px-3.5 py-2.5 text-[var(--fg-secondary)]">
                             {row.faculty}
                           </td>
-                          <td className="px-3.5 py-2.5 text-slate-300">
+                          <td className="px-3.5 py-2.5 font-mono text-[var(--fg-secondary)]">
                             {row.room}
                           </td>
                           <td className="px-3.5 py-2.5 text-right">
                             <button
                               type="button"
                               onClick={() => handleDeleteClass(row.id)}
-                              className="inline-flex items-center justify-center rounded-md p-1 text-slate-500 hover:bg-rose-500/15 hover:text-rose-400 transition"
+                              className="inline-flex items-center justify-center rounded-md p-1 text-[var(--fg-muted)] hover:bg-[var(--bad-soft)] hover:text-[var(--bad)] transition"
                               title="Delete class"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
@@ -475,16 +468,19 @@ export function DataManagerModal({
             </>
           ) : (
             <>
-              <div className="rounded-lg bg-emerald-500/10 border border-emerald-400/30 px-3.5 py-2.5 text-xs text-emerald-200">
-                <strong className="text-emerald-300">Shared Pool:</strong> Every teacher, classroom, and lab added or edited here is shared across{" "}
-                <strong>{branches.map((b) => b.shortCode).join(", ")}</strong>. Changes automatically prevent cross-branch clashes.
+              <div className="rounded-lg bg-[var(--ok-soft)] border border-[var(--ok-border)] px-3.5 py-2.5 text-xs text-[var(--fg)]">
+                <strong className="text-[var(--ok)]">Shared Pool:</strong> Every teacher, classroom, and lab here is shared across{" "}
+                <strong className="font-mono">
+                  {branches.map((b) => b.shortCode).join(", ")}
+                </strong>{" "}
+                to prevent cross-branch clashes automatically.
               </div>
 
               <form
                 onSubmit={handleAddResource}
-                className="rounded-xl border border-slate-800 bg-slate-900/55 p-4 space-y-3"
+                className="rounded-xl border border-[var(--border)] bg-[var(--bg-subtle)] p-4 space-y-3"
               >
-                <div className="text-xs font-bold text-slate-200">
+                <div className="text-xs font-bold text-[var(--fg)]">
                   Add Teacher / Classroom / Lab to Shared Availability Pool
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -517,7 +513,7 @@ export function DataManagerModal({
 
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-1.5">
-                    <span className="text-[11px] font-medium text-slate-400 mr-1">
+                    <span className="text-[11px] font-medium text-[var(--fg-muted)] mr-1">
                       Free slots:
                     </span>
                     {ALL_TIME_SLOTS.map((slot) => {
@@ -527,10 +523,10 @@ export function DataManagerModal({
                           key={slot}
                           type="button"
                           onClick={() => toggleSlot(slot)}
-                          className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
+                          className={`rounded-lg border px-2.5 py-1 font-mono text-[11px] font-semibold transition ${
                             active
-                              ? "bg-emerald-500/20 border-emerald-400/50 text-emerald-300 shadow-[0_0_12px_-4px_rgba(52,211,153,0.5)]"
-                              : "bg-slate-900 border-slate-700 text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+                              ? "bg-[var(--ok-soft)] border-[var(--ok-border)] text-[var(--ok)]"
+                              : "bg-[var(--surface)] border-[var(--border-strong)] text-[var(--fg-muted)] hover:text-[var(--fg)]"
                           }`}
                         >
                           {slot}
@@ -541,7 +537,7 @@ export function DataManagerModal({
                   <button
                     type="submit"
                     disabled={resSlots.length === 0}
-                    className="inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 px-3.5 py-1.5 text-xs font-semibold text-white disabled:opacity-45 transition"
+                    className="inline-flex items-center gap-1 rounded-lg bg-[var(--accent)] px-3.5 py-1.5 text-xs font-bold text-white hover:opacity-90 disabled:opacity-45 transition"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     Add to Shared Pool
@@ -549,9 +545,9 @@ export function DataManagerModal({
                 </div>
               </form>
 
-              <div className="rounded-xl border border-slate-800 overflow-hidden bg-slate-950/50">
+              <div className="rounded-xl border border-[var(--border)] overflow-hidden">
                 <table className="w-full text-xs text-left">
-                  <thead className="bg-slate-900/90 border-b border-slate-800 text-slate-400 uppercase text-[10px] tracking-wider">
+                  <thead className="bg-[var(--surface-elevated)] border-b border-[var(--border)] text-[var(--fg-muted)] font-mono uppercase text-[10px] tracking-wider">
                     <tr>
                       <th className="px-3.5 py-2.5">Resource</th>
                       <th className="px-3.5 py-2.5">Type</th>
@@ -560,30 +556,33 @@ export function DataManagerModal({
                       <th className="px-3.5 py-2.5 text-right">Remove</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-800/70">
+                  <tbody className="divide-y divide-[var(--border)]">
                     {freeResources.map((res) => (
-                      <tr key={res.name} className="hover:bg-slate-800/45 transition-colors">
-                        <td className="px-3.5 py-2.5 font-semibold text-white">
+                      <tr
+                        key={res.name}
+                        className="hover:bg-[var(--surface-hover)] transition-colors"
+                      >
+                        <td className="px-3.5 py-2.5 font-semibold text-[var(--fg)]">
                           {res.name}
                         </td>
-                        <td className="px-3.5 py-2.5 capitalize text-slate-300">
+                        <td className="px-3.5 py-2.5 capitalize text-[var(--fg-secondary)]">
                           {res.type}
                         </td>
-                        <td className="px-3.5 py-2.5 text-slate-300">
+                        <td className="px-3.5 py-2.5 text-[var(--fg-secondary)]">
                           {res.type === "faculty"
                             ? res.subjects && res.subjects.length > 0
                               ? res.subjects.join(", ")
-                              : "Any / Unspecified"
+                              : "Unspecified"
                             : "—"}
                         </td>
-                        <td className="px-3.5 py-2.5 text-emerald-300/90 font-medium">
+                        <td className="px-3.5 py-2.5 font-mono text-[var(--ok)] font-medium">
                           {res.freeSlots.join(", ")}
                         </td>
                         <td className="px-3.5 py-2.5 text-right">
                           <button
                             type="button"
                             onClick={() => handleDeleteResource(res.name)}
-                            className="inline-flex items-center justify-center rounded-md p-1 text-slate-500 hover:bg-rose-500/15 hover:text-rose-400 transition"
+                            className="inline-flex items-center justify-center rounded-md p-1 text-[var(--fg-muted)] hover:bg-[var(--bad-soft)] hover:text-[var(--bad)] transition"
                             title="Delete resource"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
@@ -599,14 +598,14 @@ export function DataManagerModal({
         </div>
 
         {/* Footer */}
-        <div className="px-6 py-3.5 border-t border-slate-800/80 bg-slate-900/70 flex flex-wrap items-center justify-between gap-2">
-          <span className="text-[11px] text-slate-400">
-            Saved automatically in browser (localStorage). Tip: You can also edit teacher slots &amp; subjects inline on the main page.
+        <div className="px-6 py-3 border-t border-[var(--border)] bg-[var(--surface-elevated)] flex flex-wrap items-center justify-between gap-2">
+          <span className="text-[11px] text-[var(--fg-muted)]">
+            Persisted automatically in browser storage (localStorage).
           </span>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg bg-white text-slate-950 hover:bg-indigo-100 px-4 py-1.5 text-xs font-bold transition"
+            className="rounded-lg bg-[var(--fg)] text-[var(--bg)] px-4 py-1.5 text-xs font-bold hover:opacity-90 transition"
           >
             Done
           </button>
