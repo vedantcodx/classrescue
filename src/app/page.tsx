@@ -4,32 +4,38 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   ArrowRight,
+  Building2,
   CalendarDays,
   Check,
   CheckCircle2,
   ClipboardCopy,
-  Database,
   Download,
   Mic,
   MicOff,
+  Pencil,
+  Plus,
   RefreshCw,
+  Save,
   Send,
   ShieldCheck,
   Sparkles,
+  Trash2,
   Users,
   Volume2,
+  X,
   XCircle,
 } from "lucide-react";
 import { DataManagerModal } from "@/components/DataManagerModal";
 import { SchedoraLogo } from "@/components/SchedoraLogo";
 import {
   ALL_TIME_SLOTS,
-  cloneInitialTimetable,
-  INITIAL_FREE_RESOURCES,
+  cloneInitialBranches,
+  cloneInitialResources,
 } from "@/lib/sampleData";
 import { isSameRoom } from "@/lib/nlpParser";
 import { applyRescheduleSuggestion, validateTimetable } from "@/lib/solver";
 import type {
+  BranchTimetable,
   FreeResource,
   RescheduleSuggestion,
   RescueResponse,
@@ -39,6 +45,7 @@ import type {
 
 interface HistoryItem {
   id: string;
+  branchName: string;
   userMessage: string;
   timestamp: string;
   response: RescueResponse;
@@ -80,26 +87,34 @@ declare global {
   }
 }
 
-const STORAGE_KEY = "schedora_state_v1";
+const STORAGE_KEY = "schedora_state_v2";
 
-const QUICK_PROMPTS = [
-  "Patil sir is not available from 10 to 11",
-  "Patil sir is on leave after 11",
-  "Lab 2 PCs are down today",
-  "Joshi is on leave today",
-];
-
-function cloneDefaultResources(): FreeResource[] {
-  return INITIAL_FREE_RESOURCES.map((r) => ({ ...r, freeSlots: [...r.freeSlots] }));
-}
+const QUICK_PROMPTS_BY_BRANCH: Record<string, string[]> = {
+  cs: [
+    "Patil sir is not available from 10 to 11",
+    "Patil sir is on leave after 11",
+    "Lab 2 PCs are down today",
+    "Joshi is on leave today",
+  ],
+  it: [
+    "Deshmukh is on leave from 10 to 11",
+    "Kale sir won't be there at 11",
+    "Lab 3 PCs are down today",
+  ],
+};
 
 export default function SchedoraHomePage() {
   const [hydrated, setHydrated] = useState(false);
-  const [timetable, setTimetable] = useState<TimetableEntry[]>(() =>
-    cloneInitialTimetable()
+
+  // Branch-classified timetables (CS = Demo PDF data, IT = realistic branch sharing same pool)
+  const [branches, setBranches] = useState<BranchTimetable[]>(() =>
+    cloneInitialBranches()
   );
+  const [activeBranchId, setActiveBranchId] = useState<string>("cs");
+
+  // Single SHARED availability pool (teachers + subjects + rooms + labs) across ALL branches
   const [freeResources, setFreeResources] = useState<FreeResource[]>(() =>
-    cloneDefaultResources()
+    cloneInitialResources()
   );
   const [unavailabilities, setUnavailabilities] = useState<UnavailabilityRecord[]>(
     []
@@ -108,6 +123,7 @@ export default function SchedoraHomePage() {
     name: string;
     type: "faculty" | "room";
   } | null>(null);
+
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [history, setHistory] = useState<HistoryItem[]>([]);
@@ -115,7 +131,19 @@ export default function SchedoraHomePage() {
   const [copied, setCopied] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [usedLlmLast, setUsedLlmLast] = useState<boolean | null>(null);
+
+  // Modal state
   const [showDataModal, setShowDataModal] = useState(false);
+  const [modalInitialTab, setModalInitialTab] = useState<
+    "timetable" | "availability"
+  >("timetable");
+
+  // Inline availability editor state (right inside the bottom table!)
+  const [editingResourceName, setEditingResourceName] = useState<string | null>(
+    null
+  );
+  const [editSubjectsText, setEditSubjectsText] = useState("");
+  const [editFreeSlots, setEditFreeSlots] = useState<string[]>([]);
 
   // Voice input state
   const [isListening, setIsListening] = useState(false);
@@ -124,20 +152,24 @@ export default function SchedoraHomePage() {
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
   const baseInputBeforeVoiceRef = useRef("");
 
-  // Load persisted data from localStorage
+  // Load persisted state from localStorage
   useEffect(() => {
     try {
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as {
-          timetable?: TimetableEntry[];
+          branches?: BranchTimetable[];
+          activeBranchId?: string;
           freeResources?: FreeResource[];
           unavailabilities?: UnavailabilityRecord[];
           history?: HistoryItem[];
           latestNotice?: string;
         };
-        if (Array.isArray(parsed.timetable) && parsed.timetable.length > 0) {
-          setTimetable(parsed.timetable);
+        if (Array.isArray(parsed.branches) && parsed.branches.length > 0) {
+          setBranches(parsed.branches);
+        }
+        if (typeof parsed.activeBranchId === "string") {
+          setActiveBranchId(parsed.activeBranchId);
         }
         if (Array.isArray(parsed.freeResources) && parsed.freeResources.length > 0) {
           setFreeResources(parsed.freeResources);
@@ -174,7 +206,8 @@ export default function SchedoraHomePage() {
       window.localStorage.setItem(
         STORAGE_KEY,
         JSON.stringify({
-          timetable,
+          branches,
+          activeBranchId,
           freeResources,
           unavailabilities,
           history,
@@ -184,9 +217,45 @@ export default function SchedoraHomePage() {
     } catch {
       // Ignore quota errors
     }
-  }, [hydrated, timetable, freeResources, unavailabilities, history, latestNotice]);
+  }, [
+    hydrated,
+    branches,
+    activeBranchId,
+    freeResources,
+    unavailabilities,
+    history,
+    latestNotice,
+  ]);
 
-  const clashes = useMemo(() => validateTimetable(timetable), [timetable]);
+  const activeBranch = useMemo(
+    () => branches.find((b) => b.id === activeBranchId) ?? branches[0],
+    [branches, activeBranchId]
+  );
+
+  const timetable = useMemo(
+    () => activeBranch?.entries ?? [],
+    [activeBranch]
+  );
+
+  const otherBranchEntries = useMemo(
+    () =>
+      branches
+        .filter((b) => b.id !== activeBranch?.id)
+        .flatMap((b) => b.entries),
+    [branches, activeBranch]
+  );
+
+  const allCollegeEntries = useMemo(
+    () => branches.flatMap((b) => b.entries),
+    [branches]
+  );
+
+  const clashes = useMemo(
+    () => validateTimetable(allCollegeEntries),
+    [allCollegeEntries]
+  );
+
+  const totalClassesCount = allCollegeEntries.length;
   const updatedCount = useMemo(
     () =>
       timetable.filter(
@@ -194,16 +263,33 @@ export default function SchedoraHomePage() {
       ).length,
     [timetable]
   );
-  const unfixableCount = useMemo(
-    () => timetable.filter((r) => r.status === "unfixable").length,
-    [timetable]
-  );
+
+  const updateBranchEntries = (branchId: string, nextEntries: TimetableEntry[]) => {
+    setBranches((prev) =>
+      prev.map((b) => (b.id === branchId ? { ...b, entries: nextEntries } : b))
+    );
+  };
+
+  const handleCreateBranch = (name: string, shortCode: string) => {
+    const id = `${shortCode.toLowerCase().replace(/[^a-z0-9]/g, "")}-${Date.now().toString(36).slice(-4)}`;
+    const newBranch: BranchTimetable = {
+      id,
+      name,
+      shortCode,
+      description: "Custom branch timetable (shared pool)",
+      isDemo: false,
+      entries: [],
+    };
+    setBranches((prev) => [...prev, newBranch]);
+    setActiveBranchId(id);
+  };
 
   const handleReset = () => {
     recognitionRef.current?.stop();
     setIsListening(false);
-    setTimetable(cloneInitialTimetable());
-    setFreeResources(cloneDefaultResources());
+    setBranches(cloneInitialBranches());
+    setActiveBranchId("cs");
+    setFreeResources(cloneInitialResources());
     setUnavailabilities([]);
     setPendingResource(null);
     setHistory([]);
@@ -212,6 +298,7 @@ export default function SchedoraHomePage() {
     setVoiceHint(null);
     setInput("");
     setUsedLlmLast(null);
+    setEditingResourceName(null);
     try {
       window.localStorage.removeItem(STORAGE_KEY);
     } catch {
@@ -219,11 +306,56 @@ export default function SchedoraHomePage() {
     }
   };
 
+  // Inline edit handlers for Shared Availability table
+  const startEditingResource = (res: FreeResource) => {
+    setEditingResourceName(res.name);
+    setEditSubjectsText((res.subjects ?? []).join(", "));
+    setEditFreeSlots([...res.freeSlots]);
+  };
+
+  const toggleEditSlot = (slot: string) => {
+    setEditFreeSlots((prev) =>
+      prev.includes(slot) ? prev.filter((s) => s !== slot) : [...prev, slot]
+    );
+  };
+
+  const saveEditedResource = (resName: string) => {
+    const sortedSlots = [...ALL_TIME_SLOTS].filter((s) =>
+      editFreeSlots.includes(s)
+    );
+    const parsedSubjects = editSubjectsText
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    setFreeResources((prev) =>
+      prev.map((r) => {
+        if (r.name !== resName) return r;
+        return {
+          ...r,
+          freeSlots: sortedSlots,
+          subjects: r.type === "faculty" ? parsedSubjects : r.subjects,
+        };
+      })
+    );
+    setEditingResourceName(null);
+  };
+
+  const deleteResource = (resName: string) => {
+    setFreeResources((prev) => prev.filter((r) => r.name !== resName));
+    if (editingResourceName === resName) {
+      setEditingResourceName(null);
+    }
+  };
+
+  // Voice input toggle (Web Speech API)
   const toggleVoiceInput = () => {
     if (isListening) {
       recognitionRef.current?.stop();
       setIsListening(false);
-      setVoiceHint("Voice captured — review the text above and click Fix Timetable.");
+      setVoiceHint(
+        "Voice captured — review the text above and click Fix Timetable."
+      );
       return;
     }
 
@@ -238,7 +370,9 @@ export default function SchedoraHomePage() {
     }
 
     setErrorMsg(null);
-    setVoiceHint('Listening… try saying "Patil sir is not available from 10 to 11"');
+    setVoiceHint(
+      'Listening… try saying "Patil sir is not available from 10 to 11"'
+    );
     baseInputBeforeVoiceRef.current = input.trim();
 
     const recognition = new SpeechRecognitionCtor();
@@ -262,13 +396,18 @@ export default function SchedoraHomePage() {
       const merged = prefix ? `${prefix} ${spoken}` : spoken;
       setInput(merged);
       if (finalTranscript.trim()) {
-        setVoiceHint("Transcribed! Review or edit the text, then click Fix Timetable.");
+        setVoiceHint(
+          "Transcribed! Review or edit the text, then click Fix Timetable."
+        );
       }
     };
 
     recognition.onerror = (event: SpeechRecognitionErrorEventLike) => {
       setIsListening(false);
-      if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+      if (
+        event.error === "not-allowed" ||
+        event.error === "service-not-allowed"
+      ) {
         setErrorMsg(
           "Microphone access was blocked. Please allow microphone permission in your browser bar."
         );
@@ -294,7 +433,7 @@ export default function SchedoraHomePage() {
 
   const submitMessage = async (textToSend?: string) => {
     const message = (textToSend ?? input).trim();
-    if (!message || loading) return;
+    if (!message || loading || !activeBranch) return;
 
     if (isListening) {
       recognitionRef.current?.stop();
@@ -313,6 +452,7 @@ export default function SchedoraHomePage() {
         body: JSON.stringify({
           message,
           currentTimetable: timetable,
+          otherBranchEntries,
           freeResources,
           unavailabilities,
           pendingResource,
@@ -324,7 +464,7 @@ export default function SchedoraHomePage() {
       }
 
       const data = (await res.json()) as RescueResponse;
-      setTimetable(data.updatedTimetable);
+      updateBranchEntries(activeBranch.id, data.updatedTimetable);
       setUnavailabilities(data.unavailabilities);
       setPendingResource(data.pendingResource ?? null);
       setUsedLlmLast(Boolean(data.usedLlm));
@@ -335,6 +475,7 @@ export default function SchedoraHomePage() {
       setHistory((prev) => [
         {
           id: `${Date.now()}-${prev.length}`,
+          branchName: activeBranch.shortCode,
           userMessage: message,
           timestamp: new Date().toLocaleTimeString([], {
             hour: "2-digit",
@@ -354,11 +495,12 @@ export default function SchedoraHomePage() {
   };
 
   const handleApplyReschedule = (suggestion: RescheduleSuggestion) => {
+    if (!activeBranch) return;
     const { updatedTimetable, studentNotice } = applyRescheduleSuggestion(
       timetable,
       suggestion
     );
-    setTimetable(updatedTimetable);
+    updateBranchEntries(activeBranch.id, updatedTimetable);
     if (studentNotice) setLatestNotice(studentNotice);
   };
 
@@ -375,13 +517,14 @@ export default function SchedoraHomePage() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "schedora-student-notice.txt";
+    a.download = `schedora-${activeBranch?.shortCode.toLowerCase() ?? "class"}-notice.txt`;
     document.body.appendChild(a);
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
   };
 
+  // Shows status across ALL branches in the shared pool
   const getResourceSlotBadge = (res: FreeResource, slot: string) => {
     const typeKey = res.type === "faculty" ? "faculty" : "room";
     const markedOut = unavailabilities.some(
@@ -393,36 +536,62 @@ export default function SchedoraHomePage() {
           : u.resourceName.toLowerCase() === res.name.toLowerCase())
     );
     if (markedOut) {
-      return { label: "Out", cls: "bg-rose-100 text-rose-700 border-rose-200" };
+      return {
+        label: "Out",
+        title: "Marked unavailable",
+        cls: "bg-rose-100 text-rose-700 border-rose-200",
+      };
     }
-    const busy = timetable.some((row) => {
-      if (row.time !== slot) return false;
-      return res.type === "faculty"
-        ? row.faculty.toLowerCase() === res.name.toLowerCase()
-        : isSameRoom(row.room, res.name);
-    });
-    if (busy) {
-      return { label: "Busy", cls: "bg-indigo-100 text-indigo-700 border-indigo-200" };
+
+    // Check which branch currently uses this resource in this slot
+    const busyBranch = branches.find((b) =>
+      b.entries.some((row) => {
+        if (row.time !== slot) return false;
+        return res.type === "faculty"
+          ? row.faculty.toLowerCase() === res.name.toLowerCase()
+          : isSameRoom(row.room, res.name);
+      })
+    );
+    if (busyBranch) {
+      return {
+        label: busyBranch.shortCode,
+        title: `Assigned in ${busyBranch.name}`,
+        cls: "bg-indigo-100 text-indigo-800 border-indigo-200",
+      };
     }
+
     if (res.freeSlots.includes(slot)) {
-      return { label: "Free", cls: "bg-emerald-100 text-emerald-700 border-emerald-200" };
+      return {
+        label: "Free",
+        title: "Free across all branches",
+        cls: "bg-emerald-100 text-emerald-700 border-emerald-200",
+      };
     }
-    return { label: "—", cls: "bg-slate-50 text-slate-400 border-slate-200/70" };
+
+    return {
+      label: "—",
+      title: "Not listed as free",
+      cls: "bg-slate-50 text-slate-400 border-slate-200/70",
+    };
   };
+
+  const quickPrompts =
+    QUICK_PROMPTS_BY_BRANCH[activeBranch?.id ?? "cs"] ??
+    QUICK_PROMPTS_BY_BRANCH.cs;
 
   return (
     <div className="min-h-screen flex flex-col">
       {/* Top Navbar */}
-      <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/85 backdrop-blur-xl">
+      <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/90 backdrop-blur-xl">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-[68px] flex items-center justify-between gap-3">
           <SchedoraLogo size={40} subtitle="Smart College Timetable Recovery" />
 
-          <div className="flex items-center gap-2 sm:gap-2.5">
+          <div className="flex items-center gap-2">
             {clashes.length === 0 ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200/90 px-3 py-1.5 text-xs font-semibold text-emerald-700 shadow-sm shadow-emerald-950/5">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200/90 px-3 py-1.5 text-xs font-semibold text-emerald-700 shadow-sm">
                 <ShieldCheck className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">0 Clashes Verified</span>
-                <span className="sm:hidden">Valid</span>
+                <span className="hidden md:inline">0 Cross-Branch Clashes</span>
+                <span className="md:hidden">Valid</span>
               </span>
             ) : (
               <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-50 border border-rose-200 px-3 py-1.5 text-xs font-semibold text-rose-700">
@@ -433,20 +602,76 @@ export default function SchedoraHomePage() {
 
             <button
               type="button"
-              onClick={() => setShowDataModal(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/80 hover:bg-indigo-100 px-3 py-1.5 text-xs font-semibold text-indigo-700 transition"
+              onClick={handleReset}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 transition shadow-sm"
+              title="Reset back to AIgnite 2026 demo sample data"
             >
-              <Database className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Manage Data</span>
+              <RefreshCw className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Reset Demo</span>
             </button>
 
             <button
               type="button"
-              onClick={handleReset}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 transition shadow-sm"
+              onClick={() => {
+                setModalInitialTab("timetable");
+                setShowDataModal(true);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 px-3.5 py-1.5 text-xs font-bold text-white transition shadow-sm shadow-indigo-600/20"
             >
-              <RefreshCw className="h-3.5 w-3.5" />
-              <span className="hidden md:inline">Reset</span>
+              <Plus className="h-3.5 w-3.5" />
+              <span>Add New Timetable</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Branch Classification Strip (Right under header) */}
+        <div className="border-t border-slate-100 bg-slate-50/70">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 overflow-x-auto">
+              <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-slate-500 mr-1.5 shrink-0">
+                <Building2 className="h-3.5 w-3.5 text-indigo-500" />
+                Branches:
+              </span>
+              {branches.map((branch) => {
+                const isActive = branch.id === activeBranch?.id;
+                return (
+                  <button
+                    key={branch.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveBranchId(branch.id);
+                      setPendingResource(null);
+                    }}
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition ${
+                      isActive
+                        ? "bg-white border-indigo-300 text-indigo-800 shadow-sm ring-1 ring-indigo-500/15"
+                        : "bg-transparent border-transparent text-slate-600 hover:bg-white/70 hover:text-slate-900"
+                    }`}
+                  >
+                    <span>{branch.name}</span>
+                    {branch.isDemo && (
+                      <span className="rounded bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[9px] font-bold uppercase text-emerald-700">
+                        Demo Data
+                      </span>
+                    )}
+                    <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
+                      {branch.entries.length}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setModalInitialTab("availability");
+                setShowDataModal(true);
+              }}
+              className="text-[11px] font-semibold text-indigo-600 hover:text-indigo-800 inline-flex items-center gap-1 shrink-0"
+            >
+              <Users className="h-3.5 w-3.5" />
+              Shared Availability ({freeResources.length})
             </button>
           </div>
         </div>
@@ -455,24 +680,26 @@ export default function SchedoraHomePage() {
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
         {/* Compact KPI Strip */}
         <section className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-          <div className="rounded-2xl border border-slate-200/80 bg-white/95 p-4 shadow-sm hover:shadow-md transition-shadow">
+          <div className="rounded-2xl border border-slate-200/80 bg-white/95 p-4 shadow-sm">
             <div className="flex items-center justify-between text-slate-500">
-              <span className="text-xs font-medium">Scheduled Classes</span>
+              <span className="text-xs font-medium">All Branches Classes</span>
               <CalendarDays className="h-4 w-4 text-indigo-500" />
             </div>
             <div className="mt-2 flex items-baseline gap-2">
               <span className="text-2xl font-extrabold text-slate-900 tracking-tight">
-                {timetable.length}
+                {totalClassesCount}
               </span>
               <span className="text-[11px] font-medium text-slate-500">
-                today
+                across {branches.length} branches
               </span>
             </div>
           </div>
 
-          <div className="rounded-2xl border border-slate-200/80 bg-white/95 p-4 shadow-sm hover:shadow-md transition-shadow">
+          <div className="rounded-2xl border border-slate-200/80 bg-white/95 p-4 shadow-sm">
             <div className="flex items-center justify-between text-slate-500">
-              <span className="text-xs font-medium">Classes Updated</span>
+              <span className="text-xs font-medium">
+                {activeBranch?.shortCode} Updated
+              </span>
               <CheckCircle2 className="h-4 w-4 text-emerald-500" />
             </div>
             <div className="mt-2 flex items-baseline gap-2">
@@ -485,9 +712,9 @@ export default function SchedoraHomePage() {
             </div>
           </div>
 
-          <div className="rounded-2xl border border-slate-200/80 bg-white/95 p-4 shadow-sm hover:shadow-md transition-shadow">
+          <div className="rounded-2xl border border-slate-200/80 bg-white/95 p-4 shadow-sm">
             <div className="flex items-center justify-between text-slate-500">
-              <span className="text-xs font-medium">Free Resource Pool</span>
+              <span className="text-xs font-medium">Shared Resource Pool</span>
               <Users className="h-4 w-4 text-violet-500" />
             </div>
             <div className="mt-2 flex items-baseline gap-2">
@@ -495,58 +722,82 @@ export default function SchedoraHomePage() {
                 {freeResources.length}
               </span>
               <span className="text-[11px] font-medium text-slate-500">
-                faculty &amp; rooms
+                teachers &amp; rooms
               </span>
             </div>
           </div>
 
-          <div className="rounded-2xl border border-slate-200/80 bg-white/95 p-4 shadow-sm hover:shadow-md transition-shadow">
+          <div className="rounded-2xl border border-slate-200/80 bg-white/95 p-4 shadow-sm">
             <div className="flex items-center justify-between text-slate-500">
               <span className="text-xs font-medium">Parser Engine</span>
               <Sparkles className="h-4 w-4 text-amber-500" />
             </div>
-            <div className="mt-2 flex items-baseline gap-2">
+            <div className="mt-2">
               <span className="text-sm font-bold text-slate-900">
                 {usedLlmLast ? "LLM + Solver" : "Smart NLP + Solver"}
               </span>
             </div>
             <div className="text-[10px] text-slate-500 mt-0.5">
-              {unfixableCount > 0
-                ? `${unfixableCount} slot needs manual move`
-                : "Deterministic clash check ON"}
+              Subject &amp; cross-branch verified
             </div>
           </div>
         </section>
 
         {/* Main 2-Column Workspace */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Left Column: Live Timetable + Resource Availability Matrix */}
+          {/* Left Column: Active Branch Timetable + Shared Editable Availability Matrix */}
           <section className="lg:col-span-7 space-y-6">
-            {/* Live Timetable */}
+            {/* Active Branch Timetable */}
             <div className="rounded-2xl border border-slate-200/90 bg-white shadow-sm overflow-hidden">
               <div className="px-5 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3 bg-gradient-to-r from-slate-50/90 to-white">
                 <div>
-                  <h2 className="text-sm font-bold text-slate-900">
-                    Today&apos;s Live Timetable
-                  </h2>
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-sm font-bold text-slate-900">
+                      {activeBranch?.name} Timetable
+                    </h2>
+                    <span className="rounded-md bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700">
+                      {activeBranch?.shortCode}
+                    </span>
+                    {activeBranch?.isDemo && (
+                      <span className="rounded-md bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">
+                        PDF Benchmark
+                      </span>
+                    )}
+                  </div>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Updates instantly with highlighted before/after diffs
+                    {activeBranch?.description ||
+                      "Updates automatically with highlighted before/after diffs"}
                   </p>
                 </div>
 
-                {unavailabilities.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {unavailabilities.map((u, idx) => (
-                      <span
-                        key={idx}
-                        className="inline-flex items-center rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800"
-                      >
-                        Out: {u.resourceName} ({u.slots.join(", ")})
-                      </span>
-                    ))}
-                  </div>
-                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setModalInitialTab("timetable");
+                    setShowDataModal(true);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white hover:bg-indigo-50 hover:border-indigo-200 hover:text-indigo-700 px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition"
+                >
+                  <Plus className="h-3 w-3" />
+                  Add / Edit Classes
+                </button>
               </div>
+
+              {unavailabilities.length > 0 && (
+                <div className="px-5 py-2 bg-amber-50/70 border-b border-amber-100 flex flex-wrap gap-1.5 items-center">
+                  <span className="text-[10px] font-bold uppercase text-amber-800 mr-1">
+                    Active Outages:
+                  </span>
+                  {unavailabilities.map((u, idx) => (
+                    <span
+                      key={idx}
+                      className="inline-flex items-center rounded-full bg-white border border-amber-200 px-2 py-0.5 text-[10px] font-semibold text-amber-900"
+                    >
+                      {u.resourceName} ({u.slots.join(", ")})
+                    </span>
+                  ))}
+                </div>
+              )}
 
               <div className="overflow-x-auto">
                 <table className="w-full text-sm text-left">
@@ -561,101 +812,284 @@ export default function SchedoraHomePage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {timetable.map((row) => {
-                      const isUpdated =
-                        row.status === "updated" || row.status === "rescheduled";
-                      const isUnfixable = row.status === "unfixable";
-                      const rowBg = isUpdated
-                        ? "bg-emerald-50/60"
-                        : isUnfixable
-                        ? "bg-rose-50/70"
-                        : "bg-white hover:bg-slate-50/70";
-
-                      return (
-                        <tr
-                          key={row.id}
-                          title={row.changeNote || "Unchanged"}
-                          className={`${rowBg} transition-colors`}
+                    {timetable.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={6}
+                          className="px-4 py-10 text-center text-xs text-slate-400"
                         >
-                          <td className="px-4 py-3.5 font-semibold text-slate-900 whitespace-nowrap">
-                            {row.originalTime && row.originalTime !== row.time ? (
-                              <div className="flex flex-col">
-                                <span className="line-through text-[11px] font-normal text-slate-400">
-                                  {row.originalTime}
-                                </span>
-                                <span className="text-emerald-700 font-bold">
-                                  {row.time}
-                                </span>
-                              </div>
-                            ) : (
-                              row.time
-                            )}
-                          </td>
-                          <td className="px-4 py-3.5 font-semibold text-slate-800">
-                            {row.className}
-                          </td>
-                          <td className="px-4 py-3.5 text-slate-700">
-                            <span className="inline-flex items-center gap-1.5 font-medium">
-                              {row.subject}
-                              {row.isLab && (
-                                <span className="rounded-md bg-indigo-50 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700 border border-indigo-200">
-                                  LAB
-                                </span>
+                          No classes added to {activeBranch?.name} yet. Click{" "}
+                          <strong>Add / Edit Classes</strong> to build this timetable.
+                        </td>
+                      </tr>
+                    ) : (
+                      timetable.map((row) => {
+                        const isUpdated =
+                          row.status === "updated" || row.status === "rescheduled";
+                        const isUnfixable = row.status === "unfixable";
+                        const rowBg = isUpdated
+                          ? "bg-emerald-50/60"
+                          : isUnfixable
+                          ? "bg-rose-50/70"
+                          : "bg-white hover:bg-slate-50/70";
+
+                        return (
+                          <tr
+                            key={row.id}
+                            title={row.changeNote || "Unchanged"}
+                            className={`${rowBg} transition-colors`}
+                          >
+                            <td className="px-4 py-3.5 font-semibold text-slate-900 whitespace-nowrap">
+                              {row.originalTime && row.originalTime !== row.time ? (
+                                <div className="flex flex-col">
+                                  <span className="line-through text-[11px] font-normal text-slate-400">
+                                    {row.originalTime}
+                                  </span>
+                                  <span className="text-emerald-700 font-bold">
+                                    {row.time}
+                                  </span>
+                                </div>
+                              ) : (
+                                row.time
                               )}
-                            </span>
-                          </td>
-                          <td className="px-4 py-3.5">
-                            {row.originalFaculty &&
-                            row.originalFaculty !== row.faculty ? (
-                              <div className="flex flex-col">
-                                <span className="line-through text-[11px] text-slate-400">
-                                  {row.originalFaculty}
-                                </span>
-                                <span className="font-bold text-emerald-700">
+                            </td>
+                            <td className="px-4 py-3.5 font-semibold text-slate-800">
+                              {row.className}
+                            </td>
+                            <td className="px-4 py-3.5 text-slate-700">
+                              <span className="inline-flex items-center gap-1.5 font-medium">
+                                {row.subject}
+                                {row.isLab && (
+                                  <span className="rounded-md bg-indigo-50 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700 border border-indigo-200">
+                                    LAB
+                                  </span>
+                                )}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3.5">
+                              {row.originalFaculty &&
+                              row.originalFaculty !== row.faculty ? (
+                                <div className="flex flex-col">
+                                  <span className="line-through text-[11px] text-slate-400">
+                                    {row.originalFaculty}
+                                  </span>
+                                  <span className="font-bold text-emerald-700">
+                                    {row.faculty}
+                                  </span>
+                                </div>
+                              ) : (
+                                <span className="text-slate-700 font-medium">
                                   {row.faculty}
                                 </span>
-                              </div>
-                            ) : (
-                              <span className="text-slate-700 font-medium">
-                                {row.faculty}
-                              </span>
-                            )}
-                          </td>
-                          <td className="px-4 py-3.5">
-                            {row.originalRoom && row.originalRoom !== row.room ? (
-                              <div className="flex flex-col">
-                                <span className="line-through text-[11px] text-slate-400">
-                                  {row.originalRoom}
-                                </span>
-                                <span className="font-bold text-emerald-700">
+                              )}
+                            </td>
+                            <td className="px-4 py-3.5">
+                              {row.originalRoom && row.originalRoom !== row.room ? (
+                                <div className="flex flex-col">
+                                  <span className="line-through text-[11px] text-slate-400">
+                                    {row.originalRoom}
+                                  </span>
+                                  <span className="font-bold text-emerald-700">
+                                    {row.room}
+                                  </span>
+                                </div>
+                              ) : (
+                                <span className="text-slate-700 font-medium">
                                   {row.room}
                                 </span>
-                              </div>
-                            ) : (
-                              <span className="text-slate-700 font-medium">
-                                {row.room}
-                              </span>
+                              )}
+                            </td>
+                            <td className="px-4 py-3.5">
+                              {row.status === "original" && (
+                                <span className="inline-flex items-center rounded-full bg-slate-100 border border-slate-200/80 px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
+                                  Scheduled
+                                </span>
+                              )}
+                              {isUpdated && (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
+                                  <CheckCircle2 className="h-3 w-3" />
+                                  {row.status === "rescheduled"
+                                    ? "Rescheduled"
+                                    : "Updated"}
+                                </span>
+                              )}
+                              {isUnfixable && (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 border border-rose-200 px-2.5 py-0.5 text-[11px] font-semibold text-rose-800">
+                                  <XCircle className="h-3 w-3" />
+                                  No Slot Fix
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* SHARED Editable Availability & Subjects Matrix */}
+            <div className="rounded-2xl border border-slate-200/90 bg-white shadow-sm overflow-hidden">
+              <div className="px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 bg-gradient-to-r from-slate-50/90 to-white">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900">
+                    Shared Teacher &amp; Room Availability
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Same pool for{" "}
+                    <strong className="text-slate-700">
+                      {branches.map((b) => b.shortCode).join(" & ")}
+                    </strong>{" "}
+                    • Click <strong>Edit</strong> to update slots or teacher subjects
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setModalInitialTab("availability");
+                    setShowDataModal(true);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 border border-indigo-200 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 transition"
+                >
+                  <Plus className="h-3 w-3" />
+                  Add Teacher / Room
+                </button>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-slate-50 text-slate-500 text-[10px] uppercase tracking-wider border-b border-slate-200/80">
+                    <tr>
+                      <th className="px-4 py-2.5 font-semibold">Resource &amp; Subjects</th>
+                      <th className="px-3 py-2.5 font-semibold">Type</th>
+                      {ALL_TIME_SLOTS.map((slot) => (
+                        <th key={slot} className="px-2.5 py-2.5 font-semibold text-center">
+                          {slot}
+                        </th>
+                      ))}
+                      <th className="px-4 py-2.5 font-semibold text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {freeResources.map((res) => {
+                      const isEditing = editingResourceName === res.name;
+                      return (
+                        <tr
+                          key={res.name}
+                          className={
+                            isEditing ? "bg-indigo-50/40" : "hover:bg-slate-50/60"
+                          }
+                        >
+                          <td className="px-4 py-2.5">
+                            <div className="font-semibold text-slate-900">
+                              {res.name}
+                            </div>
+                            {res.type === "faculty" && (
+                              isEditing ? (
+                                <input
+                                  value={editSubjectsText}
+                                  onChange={(e) => setEditSubjectsText(e.target.value)}
+                                  placeholder="e.g. DSA, Maths"
+                                  className="mt-1 w-full max-w-[190px] rounded border border-indigo-300 bg-white px-2 py-0.5 text-[11px] text-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                                />
+                              ) : (
+                                <div className="flex flex-wrap gap-1 mt-1">
+                                  {res.subjects && res.subjects.length > 0 ? (
+                                    res.subjects.map((subj) => (
+                                      <span
+                                        key={subj}
+                                        className="rounded bg-indigo-50/80 border border-indigo-200/70 px-1.5 py-0.5 text-[10px] font-medium text-indigo-700"
+                                      >
+                                        {subj}
+                                      </span>
+                                    ))
+                                  ) : (
+                                    <span className="text-[10px] text-slate-400 italic">
+                                      No subjects set
+                                    </span>
+                                  )}
+                                </div>
+                              )
                             )}
                           </td>
-                          <td className="px-4 py-3.5">
-                            {row.status === "original" && (
-                              <span className="inline-flex items-center rounded-full bg-slate-100 border border-slate-200/80 px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
-                                Scheduled
-                              </span>
-                            )}
-                            {isUpdated && (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
-                                <CheckCircle2 className="h-3 w-3" />
-                                {row.status === "rescheduled"
-                                  ? "Rescheduled"
-                                  : "Updated"}
-                              </span>
-                            )}
-                            {isUnfixable && (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 border border-rose-200 px-2.5 py-0.5 text-[11px] font-semibold text-rose-800">
-                                <XCircle className="h-3 w-3" />
-                                No Slot Fix
-                              </span>
+
+                          <td className="px-3 py-2.5">
+                            <span className="capitalize text-[10px] rounded-md bg-slate-100 border border-slate-200/70 px-2 py-0.5 text-slate-600 font-semibold">
+                              {res.type}
+                            </span>
+                          </td>
+
+                          {ALL_TIME_SLOTS.map((slot) => {
+                            if (isEditing) {
+                              const active = editFreeSlots.includes(slot);
+                              return (
+                                <td key={slot} className="px-2 py-2.5 text-center">
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleEditSlot(slot)}
+                                    className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold transition ${
+                                      active
+                                        ? "bg-emerald-100 border-emerald-400 text-emerald-800"
+                                        : "bg-white border-slate-300 text-slate-400 hover:bg-slate-100"
+                                    }`}
+                                  >
+                                    {active ? "Free" : "Off"}
+                                  </button>
+                                </td>
+                              );
+                            }
+
+                            const badge = getResourceSlotBadge(res, slot);
+                            return (
+                              <td key={slot} className="px-2.5 py-2.5 text-center">
+                                <span
+                                  title={badge.title}
+                                  className={`inline-block min-w-[44px] rounded-full border px-2 py-0.5 text-[10px] font-bold ${badge.cls}`}
+                                >
+                                  {badge.label}
+                                </span>
+                              </td>
+                            );
+                          })}
+
+                          <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                            {isEditing ? (
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => saveEditedResource(res.name)}
+                                  className="inline-flex items-center gap-1 rounded-md bg-emerald-600 hover:bg-emerald-700 px-2 py-1 text-[10px] font-bold text-white transition"
+                                >
+                                  <Save className="h-3 w-3" />
+                                  Save
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingResourceName(null)}
+                                  className="rounded-md border border-slate-200 bg-white hover:bg-slate-100 p-1 text-slate-500"
+                                  title="Cancel"
+                                >
+                                  <X className="h-3 w-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => deleteResource(res.name)}
+                                  className="rounded-md border border-rose-200 bg-rose-50 hover:bg-rose-100 p-1 text-rose-600"
+                                  title="Delete resource"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => startEditingResource(res)}
+                                className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white hover:bg-indigo-50 hover:border-indigo-200 hover:text-indigo-700 px-2 py-1 text-[11px] font-semibold text-slate-600 transition"
+                              >
+                                <Pencil className="h-3 w-3" />
+                                Edit
+                              </button>
                             )}
                           </td>
                         </tr>
@@ -665,71 +1099,9 @@ export default function SchedoraHomePage() {
                 </table>
               </div>
             </div>
-
-            {/* Live Resource Availability Matrix */}
-            <div className="rounded-2xl border border-slate-200/90 bg-white shadow-sm overflow-hidden">
-              <div className="px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 bg-gradient-to-r from-slate-50/90 to-white">
-                <div>
-                  <h2 className="text-sm font-bold text-slate-900">
-                    Free Resource Matrix
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    Real-time availability across faculty, classrooms &amp; labs
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowDataModal(true)}
-                  className="text-xs font-semibold text-indigo-600 hover:text-indigo-800 transition"
-                >
-                  + Edit Pool
-                </button>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs text-left">
-                  <thead className="bg-slate-50 text-slate-500 text-[10px] uppercase tracking-wider border-b border-slate-200/80">
-                    <tr>
-                      <th className="px-4 py-2.5 font-semibold">Resource</th>
-                      <th className="px-4 py-2.5 font-semibold">Type</th>
-                      {ALL_TIME_SLOTS.map((slot) => (
-                        <th key={slot} className="px-4 py-2.5 font-semibold text-center">
-                          {slot}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {freeResources.map((res) => (
-                      <tr key={res.name} className="hover:bg-slate-50/60">
-                        <td className="px-4 py-2.5 font-semibold text-slate-800">
-                          {res.name}
-                        </td>
-                        <td className="px-4 py-2.5">
-                          <span className="capitalize text-[10px] rounded-md bg-slate-100 border border-slate-200/70 px-2 py-0.5 text-slate-600 font-semibold">
-                            {res.type}
-                          </span>
-                        </td>
-                        {ALL_TIME_SLOTS.map((slot) => {
-                          const badge = getResourceSlotBadge(res, slot);
-                          return (
-                            <td key={slot} className="px-4 py-2.5 text-center">
-                              <span
-                                className={`inline-block min-w-[46px] rounded-full border px-2 py-0.5 text-[10px] font-bold ${badge.cls}`}
-                              >
-                                {badge.label}
-                              </span>
-                            </td>
-                          );
-                        })}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
           </section>
 
-          {/* Right Column: Voice/Text Disruption Console, Student Notice, Resolution Log */}
+          {/* Right Column: Voice/Text Disruption Console, Notice & Log */}
           <section className="lg:col-span-5 space-y-6">
             {/* Input Card with Voice Mic */}
             <div className="rounded-2xl border border-indigo-200/80 bg-white shadow-md shadow-indigo-950/5 overflow-hidden">
@@ -740,10 +1112,10 @@ export default function SchedoraHomePage() {
                   </div>
                   <div>
                     <h2 className="text-sm font-bold leading-tight">
-                      Report a Disruption
+                      Report Disruption ({activeBranch?.shortCode})
                     </h2>
                     <p className="text-[11px] text-indigo-200">
-                      Type or tap the mic to speak naturally
+                      Type or tap mic to speak naturally
                     </p>
                   </div>
                 </div>
@@ -788,7 +1160,9 @@ export default function SchedoraHomePage() {
                           ? "Stop listening"
                           : "Speak disruption (voice-to-text)"
                       }
-                      aria-label={isListening ? "Stop voice input" : "Start voice input"}
+                      aria-label={
+                        isListening ? "Stop voice input" : "Start voice input"
+                      }
                       className={`absolute right-2.5 top-2.5 h-9 w-9 rounded-xl flex items-center justify-center transition ${
                         isListening
                           ? "bg-rose-600 text-white mic-recording hover:bg-rose-700"
@@ -831,10 +1205,10 @@ export default function SchedoraHomePage() {
                 {/* Quick Test Chips */}
                 <div className="pt-3 border-t border-slate-100">
                   <p className="text-[11px] font-semibold text-slate-500 mb-2">
-                    Quick test prompts:
+                    Quick prompts for {activeBranch?.name}:
                   </p>
                   <div className="flex flex-wrap gap-1.5">
-                    {QUICK_PROMPTS.map((prompt) => (
+                    {quickPrompts.map((prompt) => (
                       <button
                         key={prompt}
                         type="button"
@@ -912,9 +1286,14 @@ export default function SchedoraHomePage() {
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div>
-                          <p className="text-xs font-semibold text-slate-800">
-                            &ldquo;{item.userMessage}&rdquo;
-                          </p>
+                          <div className="flex items-center gap-1.5">
+                            <span className="rounded bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 text-[9px] font-bold text-indigo-700">
+                              {item.branchName}
+                            </span>
+                            <p className="text-xs font-semibold text-slate-800">
+                              &ldquo;{item.userMessage}&rdquo;
+                            </p>
+                          </div>
                           <p className="text-[10px] text-slate-400 mt-0.5">
                             {item.timestamp} •{" "}
                             {response.usedLlm ? "LLM + Solver" : "Smart NLP + Solver"}
@@ -932,7 +1311,7 @@ export default function SchedoraHomePage() {
                           {response.status === "resolved"
                             ? "Resolved"
                             : response.status === "needs_clarification"
-                            ? "Needs Clarification"
+                            ? "Clarification"
                             : response.status === "partial"
                             ? "Partial Fix"
                             : "No In-Slot Fix"}
@@ -957,7 +1336,9 @@ export default function SchedoraHomePage() {
                               <div className="font-bold">
                                 {action.className} • {action.subject} ({action.time})
                               </div>
-                              <div className="font-medium">{action.changeSummary}</div>
+                              <div className="font-medium">
+                                {action.changeSummary}
+                              </div>
                               <div className="text-[11px] opacity-85">
                                 Reason: {action.reason}
                               </div>
@@ -1001,17 +1382,20 @@ export default function SchedoraHomePage() {
         </div>
       </main>
 
-      {/* Manage Real Timetable & Free Resources Modal */}
+      {/* Add New Timetable & Shared Availability Modal */}
       <DataManagerModal
         isOpen={showDataModal}
+        initialTab={modalInitialTab}
         onClose={() => setShowDataModal(false)}
-        timetable={timetable}
+        branches={branches}
+        activeBranchId={activeBranch?.id ?? "cs"}
         freeResources={freeResources}
-        onSaveTimetable={(next) => {
-          setTimetable(next);
-          setUnavailabilities([]);
+        onSelectBranch={(id) => {
+          setActiveBranchId(id);
           setPendingResource(null);
         }}
+        onUpdateBranchEntries={updateBranchEntries}
+        onCreateBranch={handleCreateBranch}
         onSaveResources={(next) => setFreeResources(next)}
         onResetBenchmark={handleReset}
       />

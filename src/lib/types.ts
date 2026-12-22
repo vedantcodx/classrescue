@@ -19,6 +19,17 @@ export interface FreeResource {
   name: string;
   type: ResourceKind;
   freeSlots: string[];
+  /** Subjects a faculty member can teach (shown & editable in shared availability pool). */
+  subjects?: string[];
+}
+
+export interface BranchTimetable {
+  id: string;
+  name: string;
+  shortCode: string;
+  description?: string;
+  isDemo?: boolean;
+  entries: TimetableEntry[];
 }
 
 export interface UnavailabilityRecord {
