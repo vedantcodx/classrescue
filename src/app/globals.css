@@ -2,25 +2,126 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  color-scheme: dark;
+}
+
 body {
-  background-color: #f4f6fb;
-  color: #0f172a;
-  background-image: radial-gradient(rgba(99, 102, 241, 0.08) 1px, transparent 1px);
-  background-size: 24px 24px;
+  background-color: #060913;
+  color: #f1f5f9;
+  background-image:
+    radial-gradient(ellipse 80% 50% at 18% -10%, rgba(99, 102, 241, 0.2), transparent 60%),
+    radial-gradient(ellipse 65% 45% at 88% 8%, rgba(6, 182, 212, 0.14), transparent 55%),
+    radial-gradient(ellipse 55% 40% at 50% 100%, rgba(16, 185, 129, 0.08), transparent 60%),
+    radial-gradient(rgba(148, 163, 184, 0.07) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 24px 24px;
+  background-attachment: fixed;
+}
+
+/* Premium ambient glow for the main live timetable card */
+.timetable-glow {
+  position: relative;
+  border: 1px solid rgba(129, 140, 248, 0.42);
+  box-shadow:
+    0 0 0 1px rgba(99, 102, 241, 0.12) inset,
+    0 0 28px -6px rgba(99, 102, 241, 0.35),
+    0 0 60px -18px rgba(34, 211, 238, 0.26),
+    0 22px 50px -20px rgba(0, 0, 0, 0.78);
+  transition: box-shadow 0.35s ease, border-color 0.35s ease, transform 0.25s ease;
+}
+
+.timetable-glow:hover {
+  border-color: rgba(129, 140, 248, 0.65);
+  box-shadow:
+    0 0 0 1px rgba(165, 180, 252, 0.22) inset,
+    0 0 36px -4px rgba(99, 102, 241, 0.48),
+    0 0 72px -16px rgba(34, 211, 238, 0.36),
+    0 24px 55px -20px rgba(0, 0, 0, 0.85);
+}
+
+/* Subtle interactive glow on cards */
+.panel-dark {
+  background: rgba(12, 18, 34, 0.78);
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  box-shadow: 0 16px 40px -20px rgba(0, 0, 0, 0.75);
+  transition: border-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.panel-dark:hover {
+  border-color: rgba(129, 140, 248, 0.3);
+}
+
+.kpi-card {
+  background: rgba(13, 20, 38, 0.78);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  box-shadow: 0 12px 28px -18px rgba(0, 0, 0, 0.8);
+  transition: transform 0.22s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.kpi-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(129, 140, 248, 0.42);
+  box-shadow:
+    0 0 24px -8px rgba(99, 102, 241, 0.38),
+    0 18px 34px -18px rgba(0, 0, 0, 0.85);
+}
+
+.console-glow {
+  border: 1px solid rgba(129, 140, 248, 0.34);
+  box-shadow:
+    0 0 26px -10px rgba(99, 102, 241, 0.34),
+    0 20px 44px -20px rgba(0, 0, 0, 0.82);
+  transition: border-color 0.3s ease, box-shadow 0.3s ease;
+}
+
+.console-glow:focus-within {
+  border-color: rgba(129, 140, 248, 0.65);
+  box-shadow:
+    0 0 36px -6px rgba(99, 102, 241, 0.46),
+    0 0 60px -20px rgba(34, 211, 238, 0.24),
+    0 22px 48px -20px rgba(0, 0, 0, 0.85);
+}
+
+.row-updated-glow {
+  background: linear-gradient(90deg, rgba(16, 185, 129, 0.14), rgba(16, 185, 129, 0.05));
+  box-shadow: inset 3px 0 0 #34d399;
+}
+
+.row-unfixable-glow {
+  background: linear-gradient(90deg, rgba(244, 63, 94, 0.16), rgba(244, 63, 94, 0.05));
+  box-shadow: inset 3px 0 0 #fb7185;
 }
 
 @keyframes pulse-ring {
   0% {
-    box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.55);
+    box-shadow: 0 0 0 0 rgba(244, 63, 94, 0.65);
   }
   70% {
-    box-shadow: 0 0 0 10px rgba(239, 68, 68, 0);
+    box-shadow: 0 0 0 11px rgba(244, 63, 94, 0);
   }
   100% {
-    box-shadow: 0 0 0 0 rgba(239, 68, 68, 0);
+    box-shadow: 0 0 0 0 rgba(244, 63, 94, 0);
   }
 }
 
 .mic-recording {
-  animation: pulse-ring 1.4s infinite;
+  animation: pulse-ring 1.35s infinite;
+}
+
+/* Clean dark scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #0a1020;
+}
+::-webkit-scrollbar-thumb {
+  background: #27324e;
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #3d4d75;
 }
